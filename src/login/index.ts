@@ -144,6 +144,9 @@ function configuredApi(environment: LoginEnvironment): {apiUrl: string, gitHost?
   const configuredApiUrl = environment.get('HEROKU_API_URL')
   if (configuredApiUrl) {
     const url = safeEndpointUrl(configuredApiUrl, 'HEROKU_API_URL')
+    // Only the origin: the API calls made with the caller's API client use its
+    // own base URL, so a path here would apply to the token request alone.
+    if (url.pathname !== '/') throw new Error('HEROKU_API_URL must not include a path')
     if (!isAllowedHerokuHostname(url.hostname)) throw new Error('HEROKU_API_URL must use a Heroku or loopback host')
     return {apiUrl: configuredApiUrl}
   }

@@ -446,12 +446,12 @@ describe('Login', function () {
       const saveAuth = sinon.stub().resolves()
       const fixture = loginFixture({
         config: {},
-        environment: environment({HEROKU_API_URL: 'https://api.staging.heroku.com/v3/'}),
+        environment: environment({HEROKU_API_URL: 'https://api.staging.heroku.com/'}),
         storage: storage({saveAuth}),
       })
       queueInteractive(fixture.fetch)
       await fixture.login.login({method: 'interactive'})
-      expect(fixture.fetch.requests[0].url).to.equal('https://api.staging.heroku.com/v3/oauth/authorizations')
+      expect(fixture.fetch.requests[0].url).to.equal('https://api.staging.heroku.com/oauth/authorizations')
       expect(saveAuth.firstCall.args[2]).to.deep.equal(['api.staging.heroku.com'])
     })
 
@@ -572,6 +572,8 @@ describe('Login', function () {
         {HEROKU_API_URL: 'https://api.heroku.com/path?'},
         {HEROKU_API_URL: 'https://api.heroku.com/path#fragment'},
         {HEROKU_API_URL: 'https://api.heroku.com/path#'},
+        {HEROKU_API_URL: 'https://api.heroku.com/v3'},
+        {HEROKU_API_URL: 'https://api.heroku.com/v3/'},
         {HEROKU_GIT_HOST: 'git.heroku.test/path'},
         {HEROKU_HOST: 'api.heroku.test/path'},
         {HEROKU_HOST: 'attacker.test'},

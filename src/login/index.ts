@@ -16,7 +16,7 @@ import type {
   LoginTimers,
 } from './types.js'
 
-import {credentialServiceForHost} from '../lib/credential-service.js'
+import {credentialServiceForHost, isValidCredentialService} from '../lib/credential-service.js'
 import {browserLogin} from './browser.js'
 import {
   herokuApiDelete, herokuApiGet, LoginRequestError, normalizeLoginRequestError, sanitizePublicError,
@@ -172,7 +172,10 @@ function configuredApi(environment: LoginEnvironment): {apiUrl: string, gitHost?
 
 function credentialService(value: string | undefined, apiHost: string): string {
   if (value !== undefined) {
-    if (!value || value.includes('\0')) throw new Error('credentialService must be nonempty and contain no NUL')
+    if (!isValidCredentialService(value)) {
+      throw new Error('credentialService must be nonempty, well-formed Unicode, and contain no NUL')
+    }
+
     return value
   }
 
@@ -391,8 +394,8 @@ export class Login {
 
   /**
    * Requires the credential entry to revoke and attempts local API/Git credential cleanup alongside remote revocation.
-   * The canonical credential service also attempts configured login-state cleanup; isolated custom services skip the
-   * global login state. The timeout aborts remote work, but already-started local cleanup is still awaited. Cleanup uses
+   * With a configured `dataDir` it also deletes the login state for its own credential service, whatever the storage
+   * mode, and leaves other services' state alone. The timeout aborts remote work, but already-started local cleanup is still awaited. Cleanup uses
    * the entry token as a best-effort conditional safeguard and does not guarantee atomic cross-process removal.
    * Rejects when local cleanup or remote revocation fails, including a remote timeout.
    *
@@ -683,6 +686,7 @@ export type {
   LoginPrompt,
   LoginPromptSelection,
   LoginResult,
+  LoginState,
   LoginStateLocation,
   LoginStorage,
   LoginTimers,

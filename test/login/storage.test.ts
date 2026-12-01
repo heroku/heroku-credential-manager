@@ -1,6 +1,9 @@
 import {expect} from 'chai'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import {join} from 'node:path'
 
-import {getNativeCredentialStore, getStorageConfig} from '../../src/index.js'
+import {getNativeCredentialStore, getStorageConfig, loginStatePath} from '../../src/index.js'
 import {defaultLoginStorage} from '../../src/login/storage.js'
 
 describe('defaultLoginStorage', function () {
@@ -26,5 +29,35 @@ describe('defaultLoginStorage', function () {
     if (!getNativeCredentialStore()) this.skip()
     expect(getStorageConfig().credentialStore).to.equal(getNativeCredentialStore())
     expect(defaultLoginStorage.hasNativeStorage()).to.equal(true)
+  })
+
+  describe('login state', function () {
+    let dataDir: string
+
+    beforeEach(function () {
+      dataDir = fs.mkdtempSync(join(os.tmpdir(), 'heroku-login-storage-'))
+    })
+
+    afterEach(function () {
+      fs.rmSync(dataDir, {force: true, recursive: true})
+    })
+
+    it('writes, reads, and deletes the state of the requested service only', async function () {
+      const staging = {dataDir, service: 'heroku-cli@staging.herokudev.com'}
+      const production = {dataDir, service: 'heroku-cli'}
+
+      await defaultLoginStorage.writeLoginState(production, 'prod@example.com')
+      await defaultLoginStorage.writeLoginState(staging, 'staging@example.com')
+
+      expect(fs.existsSync(loginStatePath(staging))).to.be.true
+      expect(JSON.parse(fs.readFileSync(join(dataDir, 'login.json'), 'utf8'))).to.deep.equal({account: 'prod@example.com'})
+      expect(await defaultLoginStorage.readLoginState(staging)).to.deep.equal({account: 'staging@example.com'})
+      expect(await defaultLoginStorage.readLoginState(production)).to.deep.equal({account: 'prod@example.com'})
+
+      await defaultLoginStorage.deleteLoginState(staging)
+
+      expect(fs.existsSync(loginStatePath(staging))).to.be.false
+      expect(await defaultLoginStorage.readLoginState(production)).to.deep.equal({account: 'prod@example.com'})
+    })
   })
 })

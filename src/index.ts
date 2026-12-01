@@ -205,5 +205,7 @@ export type {
   MachineToken,
   Token,
 } from './lib/netrc-parser.js'
-export type {AuthEntry, KeychainAuthEntry, NetrcAuthEntry} from './lib/types.js'
+export type {
+  AuthEntry, KeychainAuthEntry, LoginState, LoginStateLocation, NetrcAuthEntry,
+} from './lib/types.js'
 export {NativeCredentialNotFoundError} from './native-credential-not-found-error.js'

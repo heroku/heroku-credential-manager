@@ -1,4 +1,6 @@
-import type {AuthEntry} from '../lib/types.js'
+import type {AuthEntry, LoginState, LoginStateLocation} from '../lib/types.js'
+
+export type {LoginState, LoginStateLocation} from '../lib/types.js'
 
 /** Login flow supported by {@link LoginOptions.method}. */
 export type LoginMethod = 'browser' | 'interactive' | 'sso'
@@ -104,15 +106,6 @@ export interface LoginEnvironment {
   get(name: string): string | undefined
 }
 
-/**
- * Where the account-selection state for one credential service lives. Each service has its own state, so a login on
- * one API host never selects the account for another. `service` is the resolved `LoginConfig.credentialService`.
- */
-export type LoginStateLocation = {
-  readonly dataDir: string
-  readonly service: string
-}
-
 /** Credential and account-selection persistence used by login and logout. */
 export interface LoginStorage {
   /** Best-effort removal of the native account-selection state for `location.service`. */
@@ -125,12 +118,12 @@ export interface LoginStorage {
   getAuth(account: string | undefined, host: string, service?: string): Promise<AuthEntry>
   /**
    * Reports whether native storage is actively selected, not merely available.
-   * False prevents native login persistence and login.json reads/writes, including in forced-netrc mode.
+   * False prevents native login persistence and login-state reads/writes, including in forced-netrc mode.
    * Logout and top-level `removeAuth` may still attempt OS-native cleanup of stale credentials.
    */
   hasNativeStorage(): boolean
   /** Reads the account-selection state for `location.service` associated with native credential storage. */
-  readLoginState(location: LoginStateLocation): Promise<undefined | {account: string}>
+  readLoginState(location: LoginStateLocation): Promise<LoginState | undefined>
   /**
    * Attempts to remove credentials for the account and hosts in the optional native service namespace.
    * `expectedToken` is a best-effort snapshot safeguard: implementations should compare it when supported before

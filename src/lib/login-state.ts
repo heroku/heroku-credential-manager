@@ -1,15 +1,14 @@
+import {createHash} from 'node:crypto'
 import * as fs from 'node:fs'
 import {join} from 'node:path'
 
-import {DEFAULT_CREDENTIAL_SERVICE} from './credential-service.js'
+import type {LoginState, LoginStateLocation} from './types.js'
+
+import {DEFAULT_CREDENTIAL_SERVICE, isValidCredentialService} from './credential-service.js'
 import {credDebug} from './debug.js'
 
 const LOGIN_STATE_FILE = 'login.json'
 const SERVICE_LOGIN_STATE_DIR = 'login-state'
-
-type LoginState = {
-  account: string
-}
 
 /**
  * Characters kept as-is in a per-service file name. Uppercase is escaped so that names stay distinct
@@ -20,50 +19,70 @@ const SAFE_FILE_NAME_CHAR = /^[\d.a-z-]$/
 /** Names Windows reserves for devices, whatever the extension. */
 const WINDOWS_RESERVED_NAME = /^(?:aux|com\d|con|lpt\d|nul|prn)$/
 
+/** Longest stem kept as-is. With `.json` it stays well under the common 255-byte file-name limit. */
+const MAX_STEM_LENGTH = 200
+
+/** Length of the readable prefix kept in a hashed stem: `<prefix>~<64 hex digits>` is `MAX_STEM_LENGTH` long. */
+const HASHED_STEM_PREFIX_LENGTH = MAX_STEM_LENGTH - 1 - 64
+
 function percentEncode(byte: number): string {
   return `%${byte.toString(16).toUpperCase().padStart(2, '0')}`
 }
 
+/** Shortens a stem without leaving a partial `%XX` escape at the end. */
+function truncatedStem(stem: string): string {
+  const prefix = stem.slice(0, HASHED_STEM_PREFIX_LENGTH)
+  const escape = prefix.lastIndexOf('%')
+  return escape > prefix.length - 3 ? prefix.slice(0, escape) : prefix
+}
+
 /**
- * Encodes a credential service as a file-name stem. The encoding is injective, never produces a
- * path separator, and avoids names that Windows can't create.
+ * Encodes a credential service as a file-name stem. Distinct services get distinct stems, and a stem
+ * never contains a path separator or a name that Windows can't create.
+ *
+ * Every byte outside `[a-z0-9.-]` becomes `%XX`. A stem longer than `MAX_STEM_LENGTH` becomes a
+ * readable prefix, `~`, and the SHA-256 of the service. A plain stem never contains `~`, because `~`
+ * is always escaped, so a hashed stem can't equal a plain one.
  */
 function serviceFileStem(service: string): string {
-  const bytes = [...Buffer.from(service, 'utf8')]
-  let stem = bytes.map(byte => {
+  const bytes = Buffer.from(service, 'utf8')
+  let stem = [...bytes].map(byte => {
     const char = String.fromCodePoint(byte)
     return byte < 0x80 && SAFE_FILE_NAME_CHAR.test(char) ? char : percentEncode(byte)
   }).join('')
   // Windows treats `nul.json`, and even `nul.foo.json`, as a device. Escaping the first byte avoids that.
   if (WINDOWS_RESERVED_NAME.test(stem.split('.')[0])) stem = percentEncode(bytes[0]) + stem.slice(1)
-  return stem
+  if (stem.length <= MAX_STEM_LENGTH) return stem
+  return `${truncatedStem(stem)}~${createHash('sha256').update(bytes).digest('hex')}`
 }
 
-function assertService(service: string): void {
-  if (typeof service !== 'string' || service.length === 0 || service.includes('\0')) {
-    throw new TypeError('service must be a nonempty string without NUL')
+function assertService(service: unknown): asserts service is string {
+  if (!isValidCredentialService(service)) {
+    throw new TypeError('service must be nonempty, well-formed Unicode, and contain no NUL')
   }
-}
-
-function isDefaultService(service: string | undefined): boolean {
-  return service === undefined || service === DEFAULT_CREDENTIAL_SERVICE
 }
 
 /**
  * Returns the path of the login state for a credential service.
  *
- * The default `heroku-cli` service uses `<dataDir>/login.json`. Every other service uses its own file
+ * `DEFAULT_CREDENTIAL_SERVICE` uses `<dataDir>/login.json`. Every other service uses its own file
  * under `<dataDir>/login-state/`, so a login on one API host never selects the account for another.
+ *
+ * @throws TypeError when `service` is empty, contains NUL, or isn't well-formed Unicode.
  */
-export function loginStatePath(dataDir: string, service?: string): string {
-  if (isDefaultService(service)) return join(dataDir, LOGIN_STATE_FILE)
-  assertService(service as string)
-  return join(dataDir, SERVICE_LOGIN_STATE_DIR, `${serviceFileStem(service as string)}.json`)
+export function loginStatePath({dataDir, service}: LoginStateLocation): string {
+  assertService(service)
+  if (service === DEFAULT_CREDENTIAL_SERVICE) return join(dataDir, LOGIN_STATE_FILE)
+  return join(dataDir, SERVICE_LOGIN_STATE_DIR, `${serviceFileStem(service)}.json`)
 }
 
-/** Reads the account-selection state for `service` (default `heroku-cli`). Missing or invalid state reads as undefined. */
-export async function readLoginState(dataDir: string, service?: string): Promise<LoginState | undefined> {
-  const filePath = loginStatePath(dataDir, service)
+/**
+ * Reads the account-selection state for a credential service. Missing or invalid state reads as undefined.
+ *
+ * @throws TypeError when `location.service` is invalid; see `loginStatePath`.
+ */
+export async function readLoginState(location: LoginStateLocation): Promise<LoginState | undefined> {
+  const filePath = loginStatePath(location)
 
   try {
     const content = await fs.promises.readFile(filePath, 'utf8')
@@ -94,10 +113,20 @@ async function restrictDirectory(directory: string): Promise<void> {
   }
 }
 
-/** Writes the account-selection state for `service` (default `heroku-cli`). */
-export async function writeLoginState(dataDir: string, account: string, service?: string): Promise<void> {
-  const filePath = loginStatePath(dataDir, service)
-  const directories = isDefaultService(service) ? [dataDir] : [dataDir, join(dataDir, SERVICE_LOGIN_STATE_DIR)]
+/**
+ * Writes the account-selection state for a credential service.
+ *
+ * On POSIX, the directories are restricted to 0700 and the file to 0600, and a symlinked directory or
+ * file is refused.
+ *
+ * @throws TypeError when `location.service` is invalid; see `loginStatePath`.
+ */
+export async function writeLoginState(location: LoginStateLocation, account: string): Promise<void> {
+  const filePath = loginStatePath(location)
+  const {dataDir, service} = location
+  const directories = service === DEFAULT_CREDENTIAL_SERVICE
+    ? [dataDir]
+    : [dataDir, join(dataDir, SERVICE_LOGIN_STATE_DIR)]
   const content = JSON.stringify({account}) + '\n'
 
   for (const directory of directories) {
@@ -130,9 +159,14 @@ export async function writeLoginState(dataDir: string, account: string, service?
   }
 }
 
-/** Best-effort removal of the account-selection state for `service` (default `heroku-cli`). */
-export async function deleteLoginState(dataDir: string, service?: string): Promise<void> {
-  const filePath = loginStatePath(dataDir, service)
+/**
+ * Best-effort removal of the account-selection state for a credential service. File-system errors are
+ * logged, not thrown.
+ *
+ * @throws TypeError when `location.service` is invalid; see `loginStatePath`.
+ */
+export async function deleteLoginState(location: LoginStateLocation): Promise<void> {
+  const filePath = loginStatePath(location)
 
   try {
     await fs.promises.unlink(filePath)

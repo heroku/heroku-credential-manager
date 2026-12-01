@@ -190,6 +190,23 @@ describe('login-state', function () {
       expect(loginStatePath(at(service))).to.equal(stateFile('heroku-cli%40staging.herokudev.com.json'))
     })
 
+    it('pins the persisted file names, which every package version must agree on', function () {
+      // Changing any of these orphans state written by other package versions; see serviceFileStem.
+      const pinned: Array<[string, string]> = [
+        ['heroku-cli@api.staging.herokudev.com', 'heroku-cli%40api.staging.herokudev.com.json'],
+        ['heroku-cli@api.example.test:8443', 'heroku-cli%40api.example.test%3A8443.json'],
+        ['Heroku_CLI~é', '%48eroku%5F%43%4C%49%7E%C3%A9.json'],
+        ['con.example', '%63on.example.json'],
+        [
+          'heroku-cli@' + 'x'.repeat(250),
+          'heroku-cli%40' + 'x'.repeat(122) + '~aa252415e05f87294bd64e194b2efcc3b9e6e39be7bdde7e6035a0fa048245f4.json',
+        ],
+      ]
+      for (const [name, fileName] of pinned) {
+        expect(loginStatePath(at(name)), name).to.equal(stateFile(fileName))
+      }
+    })
+
     it('escapes a port, uppercase, path separators, control characters, and non-ASCII bytes', function () {
       expect(loginStatePath(at('heroku-cli@api.Example.test:8443'))).to.equal(stateFile('heroku-cli%40api.%45xample.test%3A8443.json'))
       expect(loginStatePath(at(String.raw`../a/b\c`))).to.equal(stateFile('..%2Fa%2Fb%5Cc.json'))

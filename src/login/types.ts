@@ -151,7 +151,7 @@ export type LoginConfig = {
   apiUrl?: string
   /**
    * Native credential-store service namespace. Defaults to `heroku-cli` for `api.heroku.com`; other API hosts derive
-   * `heroku-cli@<normalized apiHost>`, including an explicit port. A custom value must be nonempty and contain no NUL.
+   * `heroku-cli@<normalized apiHost>`, including an explicit port. A custom value must be nonempty, well-formed Unicode, and contain no NUL.
    * Each service keeps its own native account-selection state; see `LoginStateLocation`.
    */
   credentialService?: string

@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import * as fs from 'node:fs'
-import {join} from 'node:path'
+import {dirname, join, resolve} from 'node:path'
 
 import type {LoginState, LoginStateLocation} from './types.js'
 
@@ -39,6 +39,10 @@ function truncatedStem(stem: string): string {
 /**
  * Encodes a credential service as a file-name stem. Distinct services get distinct stems, and a stem
  * never contains a path separator or a name that Windows can't create.
+ *
+ * This encoding is a persisted format. Every package version that shares a dataDir must compute the
+ * same file name for a service, so don't change the safe characters, the reserved names, the length
+ * limit, or the hash. A changed rule orphans existing state; test/lib/login-state.test.ts pins it.
  *
  * Every byte outside `[a-z0-9.-]` becomes `%XX`. A stem longer than `MAX_STEM_LENGTH` becomes a
  * readable prefix, `~`, and the SHA-256 of the service. A plain stem never contains `~`, because `~`
@@ -123,10 +127,10 @@ async function restrictDirectory(directory: string): Promise<void> {
  */
 export async function writeLoginState(location: LoginStateLocation, account: string): Promise<void> {
   const filePath = loginStatePath(location)
-  const {dataDir, service} = location
-  const directories = service === DEFAULT_CREDENTIAL_SERVICE
-    ? [dataDir]
-    : [dataDir, join(dataDir, SERVICE_LOGIN_STATE_DIR)]
+  // loginStatePath alone decides the layout. The file lives in dataDir or a directory under it.
+  const {dataDir} = location
+  const stateDir = dirname(filePath)
+  const directories = resolve(stateDir) === resolve(dataDir) ? [dataDir] : [dataDir, stateDir]
   const content = JSON.stringify({account}) + '\n'
 
   for (const directory of directories) {

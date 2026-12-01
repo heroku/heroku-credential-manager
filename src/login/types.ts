@@ -1,4 +1,6 @@
-import type {AuthEntry} from '../lib/types.js'
+import type {AuthEntry, LoginState, LoginStateLocation} from '../lib/types.js'
+
+export type {LoginState, LoginStateLocation} from '../lib/types.js'
 
 /** Login flow supported by {@link LoginOptions.method}. */
 export type LoginMethod = 'browser' | 'interactive' | 'sso'
@@ -106,8 +108,8 @@ export interface LoginEnvironment {
 
 /** Credential and account-selection persistence used by login and logout. */
 export interface LoginStorage {
-  /** Best-effort removal of the native account-selection state. */
-  deleteLoginState(dataDir: string): Promise<void>
+  /** Best-effort removal of the native account-selection state for `location.service`. */
+  deleteLoginState(location: LoginStateLocation): Promise<void>
   /**
    * Resolves credentials for `account`, falling back to the netrc entry for `host`.
    * With `account` undefined, lookup is directly by netrc host and returns its login.
@@ -116,12 +118,12 @@ export interface LoginStorage {
   getAuth(account: string | undefined, host: string, service?: string): Promise<AuthEntry>
   /**
    * Reports whether native storage is actively selected, not merely available.
-   * False prevents native login persistence and login.json reads/writes, including in forced-netrc mode.
+   * False prevents native login persistence and login-state reads/writes, including in forced-netrc mode.
    * Logout and top-level `removeAuth` may still attempt OS-native cleanup of stale credentials.
    */
   hasNativeStorage(): boolean
-  /** Reads the account-selection state associated with native credential storage. */
-  readLoginState(dataDir: string): Promise<undefined | {account: string}>
+  /** Reads the account-selection state for `location.service` associated with native credential storage. */
+  readLoginState(location: LoginStateLocation): Promise<LoginState | undefined>
   /**
    * Attempts to remove credentials for the account and hosts in the optional native service namespace.
    * `expectedToken` is a best-effort snapshot safeguard: implementations should compare it when supported before
@@ -131,8 +133,8 @@ export interface LoginStorage {
   removeAuth(account: string | undefined, hosts: string[], service?: string, expectedToken?: string): Promise<void>
   /** Saves credentials for the account and trusted API/Git hosts in the optional native service namespace. */
   saveAuth(account: string, token: string, hosts: string[], service?: string): Promise<void>
-  /** Writes the account-selection state used with native credential storage. */
-  writeLoginState(dataDir: string, account: string): Promise<void>
+  /** Writes the account-selection state for `location.service` used with native credential storage. */
+  writeLoginState(location: LoginStateLocation, account: string): Promise<void>
 }
 
 /** Trusted endpoints and timing behavior for login and logout. */
@@ -149,8 +151,8 @@ export type LoginConfig = {
   apiUrl?: string
   /**
    * Native credential-store service namespace. Defaults to `heroku-cli` for `api.heroku.com`; other API hosts derive
-   * `heroku-cli@<normalized apiHost>`, including an explicit port. A custom value must be nonempty and contain no NUL.
-   * Services other than `heroku-cli` do not use the global native `login.json` account-selection state.
+   * `heroku-cli@<normalized apiHost>`, including an explicit port. A custom value must be nonempty, well-formed Unicode, and contain no NUL.
+   * Each service keeps its own native account-selection state; see `LoginStateLocation`.
    */
   credentialService?: string
   /** Directory containing native credential account-selection state. */

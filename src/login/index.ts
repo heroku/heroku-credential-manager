@@ -11,11 +11,12 @@ import type {
   LoginOutput,
   LoginProgress,
   LoginPrompt,
+  LoginStateLocation,
   LoginStorage,
   LoginTimers,
 } from './types.js'
 
-import {credentialServiceForHost, DEFAULT_CREDENTIAL_SERVICE} from '../lib/credential-service.js'
+import {credentialServiceForHost, isValidCredentialService} from '../lib/credential-service.js'
 import {browserLogin} from './browser.js'
 import {
   herokuApiDelete, herokuApiGet, LoginRequestError, normalizeLoginRequestError, sanitizePublicError,
@@ -171,7 +172,10 @@ function configuredApi(environment: LoginEnvironment): {apiUrl: string, gitHost?
 
 function credentialService(value: string | undefined, apiHost: string): string {
   if (value !== undefined) {
-    if (!value || value.includes('\0')) throw new Error('credentialService must be nonempty and contain no NUL')
+    if (!isValidCredentialService(value)) {
+      throw new Error('credentialService must be nonempty, well-formed Unicode, and contain no NUL')
+    }
+
     return value
   }
 
@@ -390,8 +394,8 @@ export class Login {
 
   /**
    * Requires the credential entry to revoke and attempts local API/Git credential cleanup alongside remote revocation.
-   * The canonical credential service also attempts configured login-state cleanup; isolated custom services skip the
-   * global login state. The timeout aborts remote work, but already-started local cleanup is still awaited. Cleanup uses
+   * With a configured `dataDir` it also deletes the login state for its own credential service, whatever the storage
+   * mode, and leaves other services' state alone. The timeout aborts remote work, but already-started local cleanup is still awaited. Cleanup uses
    * the entry token as a best-effort conditional safeguard and does not guarantee atomic cross-process removal.
    * Rejects when local cleanup or remote revocation fails, including a remote timeout.
    *
@@ -417,10 +421,10 @@ export class Login {
         () => this.storage.removeAuth(entry.account, this.credentialHosts, this.config.credentialService, entry.token),
         cleanupSensitiveValues,
       )]
-      const {dataDir} = this.config
-      if (dataDir && this.usesGlobalLoginState()) {
+      const location = this.loginStateLocation()
+      if (location) {
         cleanup.push(this.safeStorageOperation(
-          () => this.storage.deleteLoginState(dataDir),
+          () => this.storage.deleteLoginState(location),
           cleanupSensitiveValues,
         ))
       }
@@ -540,6 +544,12 @@ export class Login {
     return authorizations
   }
 
+  /** The account-selection state for this login's credential service, or undefined without a `dataDir`. */
+  private loginStateLocation(): LoginStateLocation | undefined {
+    const {credentialService, dataDir} = this.config
+    return dataDir ? {dataDir, service: credentialService} : undefined
+  }
+
   private async performLogin(method: LoginMethod, options: LoginOptions, signal: AbortSignal): Promise<AuthEntry> {
     const context: RequestContext = {
       apiClientForToken: this.apiClientForToken,
@@ -589,10 +599,10 @@ export class Login {
       () => this.storage.saveAuth(auth.account, auth.token, this.credentialHosts, this.config.credentialService),
       sensitiveValues,
     )
-    const {dataDir} = this.config
-    if (dataDir && this.usesGlobalLoginState() && this.storage.hasNativeStorage()) {
+    const location = this.loginStateLocation()
+    if (location && this.storage.hasNativeStorage()) {
       await this.safeStorageOperation(
-        () => this.storage.writeLoginState(dataDir, auth.account),
+        () => this.storage.writeLoginState(location, auth.account),
         sensitiveValues,
       )
     }
@@ -601,8 +611,9 @@ export class Login {
   private async previousAccount(): Promise<string | undefined> {
     let account: string | undefined
     try {
-      if (this.config.dataDir && this.usesGlobalLoginState() && this.storage.hasNativeStorage()) {
-        account = (await this.storage.readLoginState(this.config.dataDir))?.account.trim() || undefined
+      const location = this.loginStateLocation()
+      if (location && this.storage.hasNativeStorage()) {
+        account = (await this.storage.readLoginState(location))?.account.trim() || undefined
       }
 
       return (await this.storage.getAuth(account, this.config.apiHost, this.config.credentialService)).account.trim() || account
@@ -656,10 +667,6 @@ export class Login {
     if ('cancelled' in selection) throw new LoginCancelledError(selection.cancelled)
     return requiredMethod(selection.method)
   }
-
-  private usesGlobalLoginState(): boolean {
-    return this.config.credentialService === DEFAULT_CREDENTIAL_SERVICE
-  }
 }
 
 export {LoginRequestError} from './http.js'
@@ -679,6 +686,8 @@ export type {
   LoginPrompt,
   LoginPromptSelection,
   LoginResult,
+  LoginState,
+  LoginStateLocation,
   LoginStorage,
   LoginTimers,
 } from './types.js'

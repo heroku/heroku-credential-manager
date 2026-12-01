@@ -1,5 +1,8 @@
 import {expect, use} from 'chai'
 import chaiAsPromised from 'chai-as-promised'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import {join} from 'node:path'
 import sinon from 'sinon'
 
 import type {
@@ -18,6 +21,7 @@ import type {
   LoginTimers,
 } from '../../src/login/index.js'
 
+import {DEFAULT_CREDENTIAL_SERVICE, readLoginState, writeLoginState} from '../../src/index.js'
 import {Login, LoginCancelledError, LoginRequestError} from '../../src/login/index.js'
 
 /* eslint-disable camelcase, max-lines, mocha/max-top-level-suites, no-await-in-loop, unicorn/consistent-function-scoping */
@@ -348,7 +352,7 @@ describe('Login', function () {
       expect(saveAuth.calledOnceWith('jöhn@example.com', 'new-token', ['api.heroku.com', 'git.heroku.com'], 'heroku-cli')).to.be.true
     })
 
-    it('derives an isolated normalized native credential service for a custom API', async function () {
+    it('derives an isolated normalized native credential service and login state for a custom API', async function () {
       const getAuth = sinon.stub().resolves({account: 'previous@example.com', token: 'old-token'})
       const readLoginState = sinon.stub().resolves({account: 'native@example.com'})
       const saveAuth = sinon.stub().resolves()
@@ -361,18 +365,19 @@ describe('Login', function () {
       })
       queueInteractive(fixture.fetch)
       await fixture.login.login({method: 'interactive'})
-      expect(readLoginState.notCalled).to.be.true
-      expect(getAuth.calledOnceWith(undefined, 'custom-api.example.test:8443', 'heroku-cli@custom-api.example.test:8443')).to.be.true
+      const location = {dataDir: '/fixture/custom-data', service: 'heroku-cli@custom-api.example.test:8443'}
+      expect(readLoginState.calledOnceWithExactly(location)).to.be.true
+      expect(getAuth.calledOnceWith('native@example.com', 'custom-api.example.test:8443', 'heroku-cli@custom-api.example.test:8443')).to.be.true
       expect(saveAuth.calledOnceWith(
         'jöhn@example.com',
         'new-token',
         ['custom-api.example.test:8443'],
         'heroku-cli@custom-api.example.test:8443',
       )).to.be.true
-      expect(writeLoginState.notCalled).to.be.true
+      expect(writeLoginState.calledOnceWithExactly(location, 'jöhn@example.com')).to.be.true
     })
 
-    it('uses an explicit credential service and isolates it from global login state', async function () {
+    it('uses an explicit credential service with its own login state', async function () {
       const getAuth = sinon.stub().resolves({account: 'previous@example.com', token: 'old-token'})
       const readLoginState = sinon.stub().resolves({account: 'native@example.com'})
       const saveAuth = sinon.stub().resolves()
@@ -389,14 +394,80 @@ describe('Login', function () {
       })
       queueInteractive(fixture.fetch)
       await fixture.login.login({method: 'interactive'})
-      expect(readLoginState.notCalled).to.be.true
-      expect(getAuth.calledOnceWith(undefined, 'api.heroku.com', 'private-heroku-cli')).to.be.true
+      const location = {dataDir: '/fixture/custom-data', service: 'private-heroku-cli'}
+      expect(readLoginState.calledOnceWithExactly(location)).to.be.true
+      expect(getAuth.calledOnceWith('native@example.com', 'api.heroku.com', 'private-heroku-cli')).to.be.true
       expect(saveAuth.calledOnceWith('jöhn@example.com', 'new-token', ['api.heroku.com'], 'private-heroku-cli')).to.be.true
-      expect(writeLoginState.notCalled).to.be.true
+      expect(writeLoginState.calledOnceWithExactly(location, 'jöhn@example.com')).to.be.true
     })
 
+    it('prefills from its own login state, not the default service state', async function () {
+      const dataDir = fs.mkdtempSync(join(os.tmpdir(), 'heroku-login-service-state-'))
+      try {
+        const service = 'heroku-cli@custom-api.example.test'
+        await writeLoginState({dataDir, service: DEFAULT_CREDENTIAL_SERVICE}, 'prod@example.com')
+        await writeLoginState({dataDir, service}, 'staging@example.com')
+        const email = sinon.stub().resolves('staging@example.com')
+        const getAuth = sinon.stub().callsFake(async account => ({account, token: 'old-token'}))
+        const fixture = loginFixture({
+          config: {apiUrl: 'https://custom-api.example.test', dataDir},
+          prompt: prompt({email}),
+          storage: storage({
+            getAuth, hasNativeStorage: () => true, readLoginState, writeLoginState,
+          }),
+        })
+        queueInteractive(fixture.fetch, 'staging@example.com')
+
+        await fixture.login.login({method: 'interactive'})
+
+        expect(getAuth.firstCall.args).to.deep.equal(['staging@example.com', 'custom-api.example.test', service])
+        expect(email.calledOnceWith('staging@example.com')).to.be.true
+        expect(await readLoginState({dataDir, service: DEFAULT_CREDENTIAL_SERVICE})).to.deep.equal({account: 'prod@example.com'})
+      } finally {
+        fs.rmSync(dataDir, {force: true, recursive: true})
+      }
+    })
+
+    it('skips login state for a custom service without native storage', async function () {
+      const getAuth = sinon.stub().resolves({account: 'netrc@example.com', token: 'old-token'})
+      const readLoginState = sinon.stub().resolves({account: 'native@example.com'})
+      const writeLoginState = sinon.stub().resolves()
+      const fixture = loginFixture({
+        config: {apiUrl: 'https://custom-api.example.test', dataDir: '/fixture/custom-data'},
+        storage: storage({
+          getAuth, hasNativeStorage: () => false, readLoginState, writeLoginState,
+        }),
+      })
+      queueInteractive(fixture.fetch)
+      await fixture.login.login({method: 'interactive'})
+      expect(readLoginState.notCalled).to.be.true
+      expect(writeLoginState.notCalled).to.be.true
+      expect(getAuth.calledOnceWith(undefined, 'custom-api.example.test', 'heroku-cli@custom-api.example.test')).to.be.true
+    })
+
+    for (const [label, apiUrl] of [['the default', 'https://api.heroku.com'], ['a custom', 'https://custom-api.example.test']]) {
+      it(`skips login state for ${label} service without a dataDir`, async function () {
+        const deleteLoginState = sinon.stub().resolves()
+        const readLoginState = sinon.stub().resolves({account: 'native@example.com'})
+        const writeLoginState = sinon.stub().resolves()
+        const fixture = loginFixture({
+          config: {apiUrl},
+          storage: storage({
+            deleteLoginState, hasNativeStorage: () => true, readLoginState, writeLoginState,
+          }),
+        })
+        queueInteractive(fixture.fetch)
+        const result = await fixture.login.login({method: 'interactive'})
+        fixture.api.responses.push(response({}), response([], 401))
+        await fixture.login.logout(result)
+        expect(readLoginState.notCalled).to.be.true
+        expect(writeLoginState.notCalled).to.be.true
+        expect(deleteLoginState.notCalled).to.be.true
+      })
+    }
+
     it('rejects invalid explicit credential services before login', function () {
-      for (const credentialService of ['', '\0', 'service\0name']) {
+      for (const credentialService of ['', '\0', 'service\0name', 'service\uD800']) {
         expect(() => loginFixture({config: {credentialService}})).to.throw('credentialService')
       }
     })
@@ -1142,7 +1213,7 @@ describe('Login', function () {
       queueInteractive(fetch, 'saved@example.com', 'saved-token')
       expect(await login.login({method: 'interactive'})).to.deep.equal({account: 'saved@example.com', token: 'saved-token'})
       expect(saveAuth.calledOnceWith('saved@example.com', 'saved-token', ['api.heroku.test', 'git.heroku.test'])).to.be.true
-      expect(writeLoginState.calledOnceWith('/fixture/data', 'saved@example.com')).to.be.true
+      expect(writeLoginState.calledOnceWithExactly({dataDir: '/fixture/data', service: DEFAULT_CREDENTIAL_SERVICE}, 'saved@example.com')).to.be.true
     })
 
     it('projects saveAuth and writeLoginState failures without exposing auth or adapter metadata', async function () {
@@ -1869,7 +1940,7 @@ describe('Login logout', function () {
     )).to.be.true
   })
 
-  it('does not delete global login state for an isolated credential service', async function () {
+  it('deletes only its own login state for an isolated credential service', async function () {
     const deleteLoginState = sinon.stub().resolves()
     const fixture = loginFixture({
       config: {
@@ -1880,7 +1951,15 @@ describe('Login logout', function () {
     })
     fixture.api.responses.push(response({}), response([], 401))
     await fixture.login.logout(entry)
-    expect(deleteLoginState.notCalled).to.be.true
+    expect(deleteLoginState.calledOnceWithExactly({dataDir: '/fixture/custom-data', service: 'heroku-cli@custom-api.example.test'})).to.be.true
+  })
+
+  it('deletes the default service login state on logout', async function () {
+    const deleteLoginState = sinon.stub().resolves()
+    const fixture = loginFixture({storage: storage({deleteLoginState})})
+    fixture.api.responses.push(response({}), response([], 401))
+    await fixture.login.logout(entry)
+    expect(deleteLoginState.calledOnceWithExactly({dataDir: '/fixture/data', service: DEFAULT_CREDENTIAL_SERVICE})).to.be.true
   })
 
   it('starts local cleanup immediately and settles hanging remote requests after the logout timeout', async function () {

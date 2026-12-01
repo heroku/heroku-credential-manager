@@ -13,3 +13,11 @@ export const DEFAULT_API_HOST = 'api.heroku.com'
 export function credentialServiceForHost(apiHost: string): string {
   return apiHost === DEFAULT_API_HOST ? DEFAULT_CREDENTIAL_SERVICE : `${DEFAULT_CREDENTIAL_SERVICE}@${apiHost}`
 }
+
+/** Lone UTF-16 surrogates. They encode to U+FFFD, so two different services would share one name. */
+const LONE_SURROGATE = /\p{Cs}/u
+
+/** Whether `service` is a usable credential-service name: nonempty, well-formed Unicode, and without NUL. */
+export function isValidCredentialService(service: unknown): service is string {
+  return typeof service === 'string' && service.length > 0 && !service.includes('\0') && !LONE_SURROGATE.test(service)
+}

@@ -194,7 +194,9 @@ export {resolveEnvAuth} from './lib/env-auth.js'
 export type {
   EnvAuthResolution, EnvAuthSource, EnvAuthWarning, EnvAuthWarningCode,
 } from './lib/env-auth.js'
-export {deleteLoginState, readLoginState, writeLoginState} from './lib/login-state.js'
+export {
+  deleteLoginState, loginStatePath, readLoginState, writeLoginState,
+} from './lib/login-state.js'
 export {isMissingCredentialError, MissingCredentialError} from './lib/missing-credential-error.js'
 export {Netrc, parse} from './lib/netrc-parser.js'
 export type {
@@ -203,5 +205,7 @@ export type {
   MachineToken,
   Token,
 } from './lib/netrc-parser.js'
-export type {AuthEntry, KeychainAuthEntry, NetrcAuthEntry} from './lib/types.js'
+export type {
+  AuthEntry, KeychainAuthEntry, LoginState, LoginStateLocation, NetrcAuthEntry,
+} from './lib/types.js'
 export {NativeCredentialNotFoundError} from './native-credential-not-found-error.js'

@@ -5,7 +5,10 @@ import os from 'node:os'
 import {join} from 'node:path'
 import sinon from 'sinon'
 
-import type {AuthStorage, StoredAuthResolution} from '../src/lib/types.js'
+import type {
+  AuthStorage, LoginStateLocation, LoginStateRead, StoredAuthResolution,
+} from '../src/lib/types.js'
+import type {LoginStorage} from '../src/login/types.js'
 
 import {MacOSHandler} from '../src/credential-handlers/macos-handler.js'
 import {NetrcHandler} from '../src/credential-handlers/netrc-handler.js'
@@ -29,6 +32,29 @@ function fakeStorage() {
   }
 }
 
+/** The login state read from `/data` for `service`. */
+function consulted(account?: string, service = DEFAULT_CREDENTIAL_SERVICE): LoginStateRead {
+  return {account, consulted: true, location: {dataDir: '/data', service}}
+}
+
+/** Type checks: `found` and `consulted` narrow the result, and the result is readonly. */
+function foundToken(result: StoredAuthResolution): string | undefined {
+  if (result.found) return result.token
+  // @ts-expect-error A miss has no token.
+  return result.token
+}
+
+function consultedLocation(state: LoginStateRead): LoginStateLocation | undefined {
+  if (state.consulted) return state.location
+  // @ts-expect-error Unread state has no location.
+  return state.location
+}
+
+function assignFound(result: StoredAuthResolution) {
+  // @ts-expect-error The result is readonly.
+  result.found = true
+}
+
 describe('resolveStoredAuth', function () {
   afterEach(function () {
     sinon.restore()
@@ -42,7 +68,7 @@ describe('resolveStoredAuth', function () {
     expect(result).to.deep.equal({
       account: 'state@example.com',
       found: true,
-      loginState: {account: 'state@example.com', consulted: true},
+      loginState: consulted('state@example.com'),
       token: 'token',
     })
     expect(storage.readLoginState.calledOnceWithExactly({dataDir: '/data', service: DEFAULT_CREDENTIAL_SERVICE})).to.be.true
@@ -52,7 +78,17 @@ describe('resolveStoredAuth', function () {
   it('reads only its own service state, and derives the service from the host', async function () {
     const storage = fakeStorage()
 
-    await resolveStoredAuth({dataDir: '/data', host: STAGING_HOST, storage})
+    const result = await resolveStoredAuth({dataDir: '/data', host: STAGING_HOST, storage})
+
+    expect(storage.readLoginState.calledOnceWithExactly({dataDir: '/data', service: STAGING_SERVICE})).to.be.true
+    expect(storage.getAuth.calledOnceWithExactly('state@example.com', STAGING_HOST, STAGING_SERVICE)).to.be.true
+    expect(result.loginState).to.deep.equal(consulted('state@example.com', STAGING_SERVICE))
+  })
+
+  it('lowercases the host before deriving the service, as Login does', async function () {
+    const storage = fakeStorage()
+
+    await resolveStoredAuth({dataDir: '/data', host: 'API.Staging.HerokuDev.com', storage})
 
     expect(storage.readLoginState.calledOnceWithExactly({dataDir: '/data', service: STAGING_SERVICE})).to.be.true
     expect(storage.getAuth.calledOnceWithExactly('state@example.com', STAGING_HOST, STAGING_SERVICE)).to.be.true
@@ -86,24 +122,28 @@ describe('resolveStoredAuth', function () {
     const result = await resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage})
 
     expect(storage.readLoginState.notCalled).to.be.true
-    expect(storage.getAuth.calledOnceWith()).to.be.true
+    expect(storage.getAuth.calledOnceWithExactly(undefined, 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE)).to.be.true
     expect(result.loginState).to.deep.equal({consulted: false})
   })
 
-  it('trims the accounts, and treats a blank state account as none', async function () {
+  it('trims the accounts, and treats a blank or non-string state account as none', async function () {
     const padded = fakeStorage()
     padded.getAuth.resolves({account: ' state@example.com ', token: 'token'})
     padded.readLoginState.resolves({account: ' state@example.com '})
     expect(await resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage: padded})).to.deep.include({
       account: 'state@example.com',
-      loginState: {account: 'state@example.com', consulted: true},
+      loginState: consulted('state@example.com'),
     })
+    expect(padded.getAuth.calledOnceWithExactly('state@example.com', 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE)).to.be.true
 
-    const blank = fakeStorage()
-    blank.readLoginState.resolves({account: '  '})
-    const result = await resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage: blank})
-    expect(blank.getAuth.calledOnceWith()).to.be.true
-    expect(result.loginState).to.deep.equal({account: undefined, consulted: true})
+    for (const account of ['  ', 123]) {
+      const invalid = fakeStorage()
+      invalid.readLoginState.resolves({account} as {account: string})
+      // eslint-disable-next-line no-await-in-loop
+      const result = await resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage: invalid})
+      expect(invalid.getAuth.calledOnceWithExactly(undefined, 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE), String(account)).to.be.true
+      expect(result.loginState, String(account)).to.deep.equal(consulted())
+    }
   })
 
   it('reports consulted state with no account when the state is missing', async function () {
@@ -112,7 +152,7 @@ describe('resolveStoredAuth', function () {
 
     const result = await resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage})
 
-    expect(result.loginState).to.deep.equal({account: undefined, consulted: true})
+    expect(result.loginState).to.deep.equal(consulted())
   })
 
   it('resolves not found for a missing credential', async function () {
@@ -122,7 +162,7 @@ describe('resolveStoredAuth', function () {
       // eslint-disable-next-line no-await-in-loop
       expect(await resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage})).to.deep.equal({
         found: false,
-        loginState: {account: 'state@example.com', consulted: true},
+        loginState: consulted('state@example.com'),
       })
     }
   })
@@ -144,8 +184,18 @@ describe('resolveStoredAuth', function () {
     await expect(resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage})).to.be.rejectedWith(error)
   })
 
-  it('rejects an invalid service', async function () {
-    await expect(resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', service: 'a\0b'})).to.be.rejectedWith(TypeError)
+  it('rejects an invalid service before any I/O, with or without native storage', async function () {
+    for (const native of [true, false]) {
+      const storage = fakeStorage()
+      storage.hasNativeStorage.returns(native)
+      // eslint-disable-next-line no-await-in-loop
+      await expect(resolveStoredAuth({
+        dataDir: '/data', host: 'api.heroku.com', service: 'a\0b', storage,
+      }), String(native)).to.be.rejectedWith(TypeError)
+      expect(storage.readLoginState.notCalled && storage.getAuth.notCalled, String(native)).to.be.true
+    }
+
+    await expect(resolveStoredAuth({host: 'api.heroku.com', service: ''})).to.be.rejectedWith(TypeError)
   })
 
   describe('with the default storage', function () {
@@ -153,7 +203,6 @@ describe('resolveStoredAuth', function () {
 
     beforeEach(function () {
       dataDir = fs.mkdtempSync(join(os.tmpdir(), 'heroku-resolve-stored-auth-'))
-      sinon.stub(process, 'platform').value('darwin')
       const env = {...process.env}
       delete env.HEROKU_NETRC_WRITE
       sinon.stub(process, 'env').value(env)
@@ -163,20 +212,66 @@ describe('resolveStoredAuth', function () {
       fs.rmSync(dataDir, {force: true, recursive: true})
     })
 
+    /**
+     * Writes login state on the real platform, then selects the macOS store. Writing first keeps writeLoginState on
+     * the file-system path for the platform it runs on, which matters on Windows.
+     */
+    async function onMacOSWithState(states: Array<[service: string, account: string]>) {
+      for (const [service, account] of states) {
+        // eslint-disable-next-line no-await-in-loop
+        await writeLoginState({dataDir, service}, account)
+      }
+
+      sinon.stub(process, 'platform').value('darwin')
+    }
+
+    const stagingState = (): LoginStateRead => ({
+      account: 'staging@example.com', consulted: true, location: {dataDir, service: STAGING_SERVICE},
+    })
+
     it('reads the service login state and the native store', async function () {
-      await writeLoginState({dataDir, service: DEFAULT_CREDENTIAL_SERVICE}, 'prod@example.com')
-      await writeLoginState({dataDir, service: STAGING_SERVICE}, 'staging@example.com')
+      await onMacOSWithState([[DEFAULT_CREDENTIAL_SERVICE, 'prod@example.com'], [STAGING_SERVICE, 'staging@example.com']])
       const nativeGetAuth = sinon.stub(MacOSHandler.prototype, 'getAuth').returns('staging-token')
 
       const result = await resolveStoredAuth({dataDir, host: STAGING_HOST})
 
       expect(nativeGetAuth.calledOnceWithExactly('staging@example.com', STAGING_SERVICE)).to.be.true
-      expect(result).to.deep.include({account: 'staging@example.com', found: true, token: 'staging-token'})
+      expect(result).to.deep.equal({
+        account: 'staging@example.com', found: true, loginState: stagingState(), token: 'staging-token',
+      })
+    })
+
+    it('falls back to a netrc entry for the same account when the native store misses', async function () {
+      await onMacOSWithState([[STAGING_SERVICE, 'staging@example.com']])
+      sinon.stub(MacOSHandler.prototype, 'getAuth').throws(new NativeCredentialNotFoundError('not found'))
+      const netrcGetAuth = sinon.stub(NetrcHandler.prototype, 'getAuth').resolves({login: 'staging@example.com', password: 'netrc-token'})
+
+      const result = await resolveStoredAuth({dataDir, host: STAGING_HOST})
+
+      expect(netrcGetAuth.calledOnceWithExactly(STAGING_HOST)).to.be.true
+      expect(result).to.deep.equal({
+        account: 'staging@example.com', found: true, loginState: stagingState(), token: 'netrc-token',
+      })
+    })
+
+    it('resolves not found, keeping the state account, when the netrc entry is for another account', async function () {
+      await onMacOSWithState([[STAGING_SERVICE, 'staging@example.com']])
+      sinon.stub(MacOSHandler.prototype, 'getAuth').throws(new NativeCredentialNotFoundError('not found'))
+      sinon.stub(NetrcHandler.prototype, 'getAuth').resolves({login: 'other@example.com', password: 'other-token'})
+
+      expect(await resolveStoredAuth({dataDir, host: STAGING_HOST})).to.deep.equal({found: false, loginState: stagingState()})
+    })
+
+    it('resolves not found, keeping the state account, for an empty native token', async function () {
+      await onMacOSWithState([[STAGING_SERVICE, 'staging@example.com']])
+      sinon.stub(MacOSHandler.prototype, 'getAuth').returns('')
+
+      expect(await resolveStoredAuth({dataDir, host: STAGING_HOST})).to.deep.equal({found: false, loginState: stagingState()})
     })
 
     it('skips login state in forced-netrc mode', async function () {
+      await onMacOSWithState([[DEFAULT_CREDENTIAL_SERVICE, 'prod@example.com']])
       process.env.HEROKU_NETRC_WRITE = 'true'
-      await writeLoginState({dataDir, service: DEFAULT_CREDENTIAL_SERVICE}, 'prod@example.com')
       const netrcGetAuth = sinon.stub(NetrcHandler.prototype, 'getAuth').resolves({login: 'netrc@example.com', password: 'netrc-token'})
 
       const result = await resolveStoredAuth({dataDir, host: 'api.heroku.com'})
@@ -188,15 +283,19 @@ describe('resolveStoredAuth', function () {
     })
   })
 
-  it('accepts storage whose getAuth returns optional fields, and a miss has no token', function () {
-    const storage: AuthStorage = {
+  it('types: a LoginStorage is an AuthStorage, and found and consulted narrow the result', function () {
+    const loginStorage = {} as LoginStorage
+    const authStorage: AuthStorage = loginStorage
+    const optionalFields: AuthStorage = {
       getAuth: async () => ({}),
       hasNativeStorage: () => false,
       readLoginState: async () => ({account: 'user@example.com'}),
     }
-    const miss: StoredAuthResolution = {found: false, loginState: {consulted: false}}
-    // @ts-expect-error A miss has no token.
-    expect(miss.token).to.be.undefined
-    expect(storage.hasNativeStorage()).to.be.false
+
+    expect(foundToken({
+      account: 'a', found: true, loginState: {consulted: false}, token: 't',
+    })).to.equal('t')
+    expect(consultedLocation({account: undefined, consulted: true, location: {dataDir: '/data', service: 's'}})).to.deep.equal({dataDir: '/data', service: 's'})
+    expect([authStorage, optionalFields, assignFound]).to.have.lengthOf(3)
   })
 })

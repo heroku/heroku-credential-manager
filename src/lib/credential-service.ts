@@ -21,3 +21,14 @@ const LONE_SURROGATE = /\p{Cs}/u
 export function isValidCredentialService(service: unknown): service is string {
   return typeof service === 'string' && service.length > 0 && !service.includes('\0') && !LONE_SURROGATE.test(service)
 }
+
+/**
+ * Throws unless `service` is a usable credential-service name; see `isValidCredentialService`.
+ *
+ * @throws TypeError when `service` is empty, contains NUL, or isn't well-formed Unicode.
+ */
+export function assertCredentialService(service: unknown): asserts service is string {
+  if (!isValidCredentialService(service)) {
+    throw new TypeError('service must be nonempty, well-formed Unicode, and contain no NUL')
+  }
+}

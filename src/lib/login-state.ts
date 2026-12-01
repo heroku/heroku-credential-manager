@@ -4,7 +4,7 @@ import {dirname, join, resolve} from 'node:path'
 
 import type {LoginState, LoginStateLocation} from './types.js'
 
-import {DEFAULT_CREDENTIAL_SERVICE, isValidCredentialService} from './credential-service.js'
+import {assertCredentialService, DEFAULT_CREDENTIAL_SERVICE} from './credential-service.js'
 import {credDebug} from './debug.js'
 
 const LOGIN_STATE_FILE = 'login.json'
@@ -60,10 +60,12 @@ function serviceFileStem(service: string): string {
   return `${truncatedStem(stem)}~${createHash('sha256').update(bytes).digest('hex')}`
 }
 
-function assertService(service: unknown): asserts service is string {
-  if (!isValidCredentialService(service)) {
-    throw new TypeError('service must be nonempty, well-formed Unicode, and contain no NUL')
-  }
+/**
+ * Normalizes a stored account: surrounding whitespace is trimmed, and a blank or non-string value is no account.
+ * Every reader of login state and stored credentials applies this, so they agree on which account is selected.
+ */
+export function normalizedAccount(account: unknown): string | undefined {
+  return typeof account === 'string' ? account.trim() || undefined : undefined
 }
 
 /**
@@ -75,13 +77,14 @@ function assertService(service: unknown): asserts service is string {
  * @throws TypeError when `service` is empty, contains NUL, or isn't well-formed Unicode.
  */
 export function loginStatePath({dataDir, service}: LoginStateLocation): string {
-  assertService(service)
+  assertCredentialService(service)
   if (service === DEFAULT_CREDENTIAL_SERVICE) return join(dataDir, LOGIN_STATE_FILE)
   return join(dataDir, SERVICE_LOGIN_STATE_DIR, `${serviceFileStem(service)}.json`)
 }
 
 /**
- * Reads the account-selection state for a credential service. Missing or invalid state reads as undefined.
+ * Reads the account-selection state for a credential service. Missing or invalid state, including a blank account,
+ * reads as undefined. The account is trimmed; see `normalizedAccount`.
  *
  * @throws TypeError when `location.service` is invalid; see `loginStatePath`.
  */
@@ -92,9 +95,8 @@ export async function readLoginState(location: LoginStateLocation): Promise<Logi
     const content = await fs.promises.readFile(filePath, 'utf8')
     const parsed = JSON.parse(content)
 
-    if (typeof parsed?.account === 'string' && parsed.account.length > 0) {
-      return {account: parsed.account}
-    }
+    const account = normalizedAccount(parsed?.account)
+    if (account) return {account}
 
     credDebug('login state file missing valid account field: %s', filePath)
   } catch (error) {

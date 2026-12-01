@@ -57,7 +57,12 @@ const auth = await resolveStoredAuth({dataDir, host: 'api.heroku.com'})
 if (auth.found) useToken(auth.token)
 ```
 
-A missing credential resolves `{found: false}`; any other error, such as an unavailable native store, is thrown. It doesn't read `HEROKU_API_KEY`, so check `resolveEnvAuth` first. `loginState` reports whether login state was read and which account it held, for consumers that clean up stale state. Pass `storage` (an `AuthStorage`) to substitute the stores, for example in tests.
+A missing credential resolves `{found: false}`; any other error, such as an unavailable native store, is thrown. It doesn't read `HEROKU_API_KEY`, so check `resolveEnvAuth` first. Pass `storage` (an `AuthStorage`) to substitute the stores, for example in tests. `nativeStorageSelected()` reports whether native storage, and so login state, is in use.
+
+- `host` is lowercased but not validated. Validate it first, and send the token only to the API at that host.
+- Accounts are trimmed, and a blank one counts as none. `readLoginState` applies the same rule.
+- The token is a secret. Don't log or serialize the result.
+- `loginState` says whether login state was read, its `location`, and the account it held. An `account` of `undefined` means the state was missing or invalid. To tell those apart, for example before cleaning up stale state, check whether `location` exists.
 
 ### Storage behavior
 

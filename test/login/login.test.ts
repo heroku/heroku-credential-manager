@@ -760,6 +760,24 @@ describe('Login', function () {
       expect(email.calledOnceWith()).to.be.true
     })
 
+    it('prefills from login state when the stored credential lookup fails', async function () {
+      const email = sinon.stub().resolves('new@example.com')
+      const readLoginState = sinon.stub().resolves({account: ' previous@example.com '})
+      const {fetch, login} = loginFixture({
+        prompt: prompt({email}),
+        storage: storage({
+          async getAuth() {
+            throw new Error('keychain locked')
+          },
+          hasNativeStorage: () => true,
+          readLoginState,
+        }),
+      })
+      fetch.responses.push(response({access_token: {token: 'new-token'}, user: {email: 'new@example.com'}}))
+      await login.login({method: 'interactive'})
+      expect(email.calledOnceWithExactly('previous@example.com')).to.be.true
+    })
+
     it('sends UTF-8 Basic auth, global scope, and defaults to 30 days', async function () {
       const {fetch, login} = loginFixture()
       queueInteractive(fetch)

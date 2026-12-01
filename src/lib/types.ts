@@ -32,6 +32,9 @@ export type LoginState = {
 /**
  * The storage `resolveStoredAuth` reads. `LoginStorage` extends it, so a `Login`'s injected storage works here too.
  * The default reads this package's native store, `.netrc`, and login state.
+ *
+ * Before 1.0, a minor release may add members, so implementations should expect to grow. `LoginStorage` will always
+ * include every member.
  */
 export interface AuthStorage {
   /** Resolves the credential for `account`, or the netrc entry for `host` when `account` is undefined; see `getAuth`. */
@@ -48,7 +51,10 @@ export interface AuthStorage {
 export type ResolveStoredAuthOptions = {
   /** Directory holding login state. Without it, only the host's netrc entry is read. */
   readonly dataDir?: string | undefined
-  /** Trusted API host, with optional port, such as `api.heroku.com`. The caller resolves `HEROKU_HOST`. */
+  /**
+   * Trusted API host, with optional port, such as `api.heroku.com`. It's lowercased but not validated: the caller
+   * resolves and validates `HEROKU_HOST`, and sends the token only to the API at this host.
+   */
   readonly host: string
   /** Native credential service. Defaults to `credentialServiceForHost(host)`. */
   readonly service?: string | undefined
@@ -57,13 +63,18 @@ export type ResolveStoredAuthOptions = {
 }
 
 /**
- * Whether `resolveStoredAuth` read the service's login state, and the account it held (undefined when the state was
- * missing or invalid). Callers that clean up stale state use this to decide whether there was state to clean up.
+ * Whether `resolveStoredAuth` read login state, where, and the account it held. `account` is normalized as
+ * `readLoginState` does: trimmed, and undefined when the state is missing, invalid, or blank. So it can't tell a
+ * missing file from an invalid one; a caller that cleans up stale state still checks whether `location` exists.
  */
 export type LoginStateRead
-  = | {readonly account: string | undefined; readonly consulted: true}
+  = | {readonly account: string | undefined; readonly consulted: true; readonly location: LoginStateLocation}
   | {readonly consulted: false}
 
+/**
+ * The result of `resolveStoredAuth`. A found `token` is a secret: don't log or serialize the result, and send the
+ * token only to the API at the requested host.
+ */
 export type StoredAuthResolution
   = | {readonly account: string; readonly found: true; readonly loginState: LoginStateRead; readonly token: string}
   | {readonly found: false; readonly loginState: LoginStateRead}

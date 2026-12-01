@@ -7,12 +7,12 @@ import {MacOSHandler} from './credential-handlers/macos-handler.js'
 import {NetrcHandler} from './credential-handlers/netrc-handler.js'
 import {WindowsHandler} from './credential-handlers/windows-handler.js'
 import {reportCredentialError} from './lib/credential-error-reporter.js'
-import {credentialServiceForHost, DEFAULT_CREDENTIAL_SERVICE} from './lib/credential-service.js'
+import {assertCredentialService, credentialServiceForHost, DEFAULT_CREDENTIAL_SERVICE} from './lib/credential-service.js'
 import {
   CredentialStore, getNativeCredentialStore, getStorageConfig, nativeStorageSelected,
 } from './lib/credential-storage-selector.js'
 import {credDebug} from './lib/debug.js'
-import {readLoginState} from './lib/login-state.js'
+import {normalizedAccount, readLoginState} from './lib/login-state.js'
 import {isMissingCredentialError, MissingCredentialError} from './lib/missing-credential-error.js'
 import {NativeCredentialNotFoundError} from './native-credential-not-found-error.js'
 
@@ -116,25 +116,31 @@ const defaultAuthStorage: AuthStorage = {
  * 2. Look the credential up with `getAuth(account, host, service)`. Without an account from login state, that reads
  *    the host's netrc entry.
  *
- * A missing credential, or one with an empty account or token, resolves `found: false`. Any other error, such as a
- * locked or unavailable native store, is rethrown. `HEROKU_API_KEY` isn't read here: check `resolveEnvAuth` first.
+ * `host` is lowercased, as `Login` does, and isn't otherwise validated. Accounts are trimmed, and a blank one counts
+ * as none. A missing credential, or one with an empty account or token, resolves `found: false`. Any other error, such
+ * as a locked or unavailable native store, is rethrown. `HEROKU_API_KEY` isn't read here: check `resolveEnvAuth` first.
  *
- * @throws TypeError when `service` is invalid; see `loginStatePath`.
+ * The token is a secret. Don't log the result, and send the token only to the API at `host`.
+ *
+ * @throws TypeError when `service` is empty, contains NUL, or isn't well-formed Unicode, before any I/O.
  */
 export async function resolveStoredAuth(options: ResolveStoredAuthOptions): Promise<StoredAuthResolution> {
-  const {dataDir, host, storage = defaultAuthStorage} = options
+  const {dataDir, storage = defaultAuthStorage} = options
+  const host = options.host.toLowerCase()
   const service = options.service ?? credentialServiceForHost(host)
+  assertCredentialService(service)
 
   let loginState: LoginStateRead = {consulted: false}
   let stateAccount: string | undefined
   if (dataDir && storage.hasNativeStorage()) {
-    stateAccount = (await storage.readLoginState({dataDir, service}))?.account.trim() || undefined
-    loginState = {account: stateAccount, consulted: true}
+    const location = {dataDir, service}
+    stateAccount = normalizedAccount((await storage.readLoginState(location))?.account)
+    loginState = {account: stateAccount, consulted: true, location}
   }
 
   try {
     const auth = await storage.getAuth(stateAccount, host, service)
-    const account = auth.account?.trim()
+    const account = normalizedAccount(auth.account)
     if (account && auth.token) return {
       account, found: true, loginState, token: auth.token,
     }
@@ -236,7 +242,9 @@ export {WindowsHandler} from './credential-handlers/windows-handler.js'
 export {setCredentialErrorReporter} from './lib/credential-error-reporter.js'
 export type {CredentialErrorContext, CredentialErrorOperation, CredentialErrorReporter} from './lib/credential-error-reporter.js'
 export {credentialServiceForHost, DEFAULT_API_HOST, DEFAULT_CREDENTIAL_SERVICE} from './lib/credential-service.js'
-export {CredentialStore, getNativeCredentialStore, getStorageConfig} from './lib/credential-storage-selector.js'
+export {
+  CredentialStore, getNativeCredentialStore, getStorageConfig, nativeStorageSelected,
+} from './lib/credential-storage-selector.js'
 export type {StorageConfig} from './lib/credential-storage-selector.js'
 export {resolveEnvAuth} from './lib/env-auth.js'
 export type {

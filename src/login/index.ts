@@ -18,6 +18,7 @@ import type {
 
 import {resolveStoredAuth} from '../index.js'
 import {credentialServiceForHost, isValidCredentialService} from '../lib/credential-service.js'
+import {normalizedAccount} from '../lib/login-state.js'
 import {browserLogin} from './browser.js'
 import {
   herokuApiDelete, herokuApiGet, LoginRequestError, normalizeLoginRequestError, sanitizePublicError,
@@ -545,6 +546,17 @@ export class Login {
     return authorizations
   }
 
+  /** Best effort: the account this service's login state points at, when native storage is selected. */
+  private async loginStateAccount(): Promise<string | undefined> {
+    try {
+      const location = this.loginStateLocation()
+      if (!location || !this.storage.hasNativeStorage()) return undefined
+      return normalizedAccount((await this.storage.readLoginState(location))?.account)
+    } catch {
+      return undefined
+    }
+  }
+
   /** The account-selection state for this login's credential service, or undefined without a `dataDir`. */
   private loginStateLocation(): LoginStateLocation | undefined {
     const {credentialService, dataDir} = this.config
@@ -621,7 +633,8 @@ export class Login {
       if (auth.found) return auth.account
       return auth.loginState.consulted ? auth.loginState.account : undefined
     } catch {
-      return undefined
+      // The lookup failed, for example on a locked native store. Login state alone still names the account.
+      return this.loginStateAccount()
     }
   }
 

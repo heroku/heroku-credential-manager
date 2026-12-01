@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.3.0](https://github.com/heroku/heroku-credential-manager/compare/heroku-credential-manager-v0.2.1...heroku-credential-manager-v0.3.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* keep login state per credential service (W-25093238) ([#90](https://github.com/heroku/heroku-credential-manager/issues/90))
+* HEROKU_API_URL must be an origin; a value with a path now throws when the login is created.
+
+### Features
+
+* keep login state per credential service (W-25093238) ([#90](https://github.com/heroku/heroku-credential-manager/issues/90)) ([a0e0eeb](https://github.com/heroku/heroku-credential-manager/commit/a0e0eeba115ccd25ab46dac4ed1a3e0b22f0880b))
+
+
+### Bug Fixes
+
+* reject a path in HEROKU_API_URL ([#87](https://github.com/heroku/heroku-credential-manager/issues/87)) ([cd3a47d](https://github.com/heroku/heroku-credential-manager/commit/cd3a47d1a7637e41ffa23623d98334c7f15e50cf))
+
+
+### Dependencies
+
+* bump cross-spawn from 7.0.6 to 7.1.2 ([#91](https://github.com/heroku/heroku-credential-manager/issues/91)) ([5086f7d](https://github.com/heroku/heroku-credential-manager/commit/5086f7d775dff1b032aaef55b057ee49c66c4f2d))
+* bump glob from 14.0.3 to 14.0.7 ([#89](https://github.com/heroku/heroku-credential-manager/issues/89)) ([c3aca06](https://github.com/heroku/heroku-credential-manager/commit/c3aca06e6e8cb03d9f6bae3cdffd3599a444fecd))
+
 ## [0.2.1](https://github.com/heroku/heroku-credential-manager/compare/heroku-credential-manager-v0.2.0...heroku-credential-manager-v0.2.1) (2026-10-19)
 
 

@@ -84,3 +84,8 @@ export function getStorageConfig(): StorageConfig {
     useNetrc: !nativeCredentialStore,
   }
 }
+
+/** Whether native storage is selected: false without a native store, or in forced-netrc mode. */
+export function nativeStorageSelected(): boolean {
+  return Boolean(getStorageConfig().credentialStore)
+}

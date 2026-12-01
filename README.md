@@ -46,6 +46,19 @@ await removeAuth('user@example.com', ['api.heroku.com'])
 
 `saveAuth(account, token, hosts, service?)` stores the credential. `getAuth(account, host, service?)` returns the stored account and token; pass `undefined` for the account to read the host from `.netrc`. When an account is provided, a native miss falls back only to a matching `.netrc` login; native backend errors are surfaced. `removeAuth(account, hosts, service?, expectedToken?)` removes the requested credential. A supplied account guards `.netrc` removal so only entries with that login are eligible; `undefined` retains unconditional cleanup of the supplied hosts. The optional `expectedToken` is a best-effort conditional safeguard against deleting a replacement token, not a guarantee of atomic cross-process cleanup. The optional service defaults to `heroku-cli`.
 
+### Resolving the stored credential
+
+`resolveStoredAuth({host, dataDir?, service?, storage?})` finds the credential a consumer should use for an API host, with the same rule `Login` uses. With a `dataDir` and native storage selected, it reads the service's own login state (see below) and looks that account up in the native store. Otherwise it reads the host's `.netrc` entry. `service` defaults to `credentialServiceForHost(host)`.
+
+```typescript
+import {resolveStoredAuth} from '@heroku/heroku-credential-manager'
+
+const auth = await resolveStoredAuth({dataDir, host: 'api.heroku.com'})
+if (auth.found) useToken(auth.token)
+```
+
+A missing credential resolves `{found: false}`; any other error, such as an unavailable native store, is thrown. It doesn't read `HEROKU_API_KEY`, so check `resolveEnvAuth` first. `loginState` reports whether login state was read and which account it held, for consumers that clean up stale state. Pass `storage` (an `AuthStorage`) to substitute the stores, for example in tests.
+
 ### Storage behavior
 
 On non-Windows platforms, `.netrc` writes open the netrc path with `O_NOFOLLOW` and refuse a symbolic link at that path. Reads through a symbolic link remain supported, and a rejected write leaves the link target unchanged. Dotfile-manager setups that symlink `.netrc` must use a regular file at the netrc path for operations that write it.

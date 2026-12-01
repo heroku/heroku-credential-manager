@@ -16,6 +16,7 @@ import type {
   LoginTimers,
 } from './types.js'
 
+import {resolveStoredAuth} from '../index.js'
 import {credentialServiceForHost, isValidCredentialService} from '../lib/credential-service.js'
 import {browserLogin} from './browser.js'
 import {
@@ -608,17 +609,19 @@ export class Login {
     }
   }
 
+  /** The account to prefill: the stored credential's, or else the one this service's login state points at. */
   private async previousAccount(): Promise<string | undefined> {
-    let account: string | undefined
     try {
-      const location = this.loginStateLocation()
-      if (location && this.storage.hasNativeStorage()) {
-        account = (await this.storage.readLoginState(location))?.account.trim() || undefined
-      }
-
-      return (await this.storage.getAuth(account, this.config.apiHost, this.config.credentialService)).account.trim() || account
+      const auth = await resolveStoredAuth({
+        dataDir: this.config.dataDir,
+        host: this.config.apiHost,
+        service: this.config.credentialService,
+        storage: this.storage,
+      })
+      if (auth.found) return auth.account
+      return auth.loginState.consulted ? auth.loginState.account : undefined
     } catch {
-      return account
+      return undefined
     }
   }
 

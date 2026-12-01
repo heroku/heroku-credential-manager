@@ -1,4 +1,6 @@
-import type {AuthEntry, LoginState, LoginStateLocation} from '../lib/types.js'
+import type {
+  AuthEntry, AuthStorage, LoginState, LoginStateLocation,
+} from '../lib/types.js'
 
 export type {LoginState, LoginStateLocation} from '../lib/types.js'
 
@@ -106,8 +108,11 @@ export interface LoginEnvironment {
   get(name: string): string | undefined
 }
 
-/** Credential and account-selection persistence used by login and logout. */
-export interface LoginStorage {
+/**
+ * Credential and account-selection persistence used by login and logout. It extends `AuthStorage`, so `Login` finds
+ * the previous account with `resolveStoredAuth`.
+ */
+export interface LoginStorage extends AuthStorage {
   /** Best-effort removal of the native account-selection state for `location.service`. */
   deleteLoginState(location: LoginStateLocation): Promise<void>
   /**

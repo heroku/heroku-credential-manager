@@ -1,14 +1,19 @@
-import type {AuthEntry, NetrcAuthEntry} from './lib/types.js'
+import type {
+  AuthEntry, AuthStorage, LoginStateRead, NetrcAuthEntry, ResolveStoredAuthOptions, StoredAuthResolution,
+} from './lib/types.js'
 
 import {LinuxHandler} from './credential-handlers/linux-handler.js'
 import {MacOSHandler} from './credential-handlers/macos-handler.js'
 import {NetrcHandler} from './credential-handlers/netrc-handler.js'
 import {WindowsHandler} from './credential-handlers/windows-handler.js'
 import {reportCredentialError} from './lib/credential-error-reporter.js'
-import {DEFAULT_CREDENTIAL_SERVICE} from './lib/credential-service.js'
-import {CredentialStore, getNativeCredentialStore, getStorageConfig} from './lib/credential-storage-selector.js'
+import {credentialServiceForHost, DEFAULT_CREDENTIAL_SERVICE} from './lib/credential-service.js'
+import {
+  CredentialStore, getNativeCredentialStore, getStorageConfig, nativeStorageSelected,
+} from './lib/credential-storage-selector.js'
 import {credDebug} from './lib/debug.js'
-import {MissingCredentialError} from './lib/missing-credential-error.js'
+import {readLoginState} from './lib/login-state.js'
+import {isMissingCredentialError, MissingCredentialError} from './lib/missing-credential-error.js'
 import {NativeCredentialNotFoundError} from './native-credential-not-found-error.js'
 
 const SERVICE_NAME = DEFAULT_CREDENTIAL_SERVICE
@@ -95,6 +100,49 @@ export async function getAuth(account: string | undefined, host: string, service
   }
 
   throw new MissingCredentialError('No auth found')
+}
+
+const defaultAuthStorage: AuthStorage = {
+  getAuth,
+  hasNativeStorage: nativeStorageSelected,
+  readLoginState,
+}
+
+/**
+ * Finds the stored credential for an API host. This is the one rule for which account a credential service uses:
+ *
+ * 1. With a `dataDir` and native storage selected, read the service's login state (see `readLoginState`). A service
+ *    only ever reads its own state, never another service's `login.json`.
+ * 2. Look the credential up with `getAuth(account, host, service)`. Without an account from login state, that reads
+ *    the host's netrc entry.
+ *
+ * A missing credential, or one with an empty account or token, resolves `found: false`. Any other error, such as a
+ * locked or unavailable native store, is rethrown. `HEROKU_API_KEY` isn't read here: check `resolveEnvAuth` first.
+ *
+ * @throws TypeError when `service` is invalid; see `loginStatePath`.
+ */
+export async function resolveStoredAuth(options: ResolveStoredAuthOptions): Promise<StoredAuthResolution> {
+  const {dataDir, host, storage = defaultAuthStorage} = options
+  const service = options.service ?? credentialServiceForHost(host)
+
+  let loginState: LoginStateRead = {consulted: false}
+  let stateAccount: string | undefined
+  if (dataDir && storage.hasNativeStorage()) {
+    stateAccount = (await storage.readLoginState({dataDir, service}))?.account.trim() || undefined
+    loginState = {account: stateAccount, consulted: true}
+  }
+
+  try {
+    const auth = await storage.getAuth(stateAccount, host, service)
+    const account = auth.account?.trim()
+    if (account && auth.token) return {
+      account, found: true, loginState, token: auth.token,
+    }
+  } catch (error) {
+    if (!isMissingCredentialError(error)) throw error
+  }
+
+  return {found: false, loginState}
 }
 
 /**
@@ -206,6 +254,14 @@ export type {
   Token,
 } from './lib/netrc-parser.js'
 export type {
-  AuthEntry, KeychainAuthEntry, LoginState, LoginStateLocation, NetrcAuthEntry,
+  AuthEntry,
+  AuthStorage,
+  KeychainAuthEntry,
+  LoginState,
+  LoginStateLocation,
+  LoginStateRead,
+  NetrcAuthEntry,
+  ResolveStoredAuthOptions,
+  StoredAuthResolution,
 } from './lib/types.js'
 export {NativeCredentialNotFoundError} from './native-credential-not-found-error.js'

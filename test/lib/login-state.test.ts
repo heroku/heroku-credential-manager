@@ -5,7 +5,9 @@ import * as os from 'node:os'
 import {join} from 'node:path'
 import sinon from 'sinon'
 
-import {deleteLoginState, readLoginState, writeLoginState} from '../../src/lib/login-state.js'
+import {
+  deleteLoginState, loginStatePath, readLoginState, writeLoginState,
+} from '../../src/lib/login-state.js'
 
 describe('login-state', function () {
   let tmpDir: string
@@ -166,6 +168,92 @@ describe('login-state', function () {
       fs.writeFileSync(join(tmpDir, 'login.json'), JSON.stringify({account: 'user@example.com'}))
       await deleteLoginState(tmpDir)
       expect(fs.existsSync(join(tmpDir, 'other.json'))).to.be.true
+    })
+  })
+
+  describe('per-service state', function () {
+    const service = 'heroku-cli@staging.herokudev.com'
+
+    it('keeps login.json for the default service, named or not', function () {
+      expect(loginStatePath(tmpDir)).to.equal(join(tmpDir, 'login.json'))
+      expect(loginStatePath(tmpDir, 'heroku-cli')).to.equal(join(tmpDir, 'login.json'))
+    })
+
+    it('stores other services in their own file under login-state', function () {
+      expect(loginStatePath(tmpDir, service)).to.equal(join(tmpDir, 'login-state', 'heroku-cli%40staging.herokudev.com.json'))
+    })
+
+    it('escapes a port, uppercase, path separators, and non-ASCII bytes', function () {
+      expect(loginStatePath(tmpDir, 'heroku-cli@api.Example.test:8443')).to.equal(join(tmpDir, 'login-state', 'heroku-cli%40api.%45xample.test%3A8443.json'))
+      expect(loginStatePath(tmpDir, String.raw`../a/b\c`)).to.equal(join(tmpDir, 'login-state', '..%2Fa%2Fb%5Cc.json'))
+      expect(loginStatePath(tmpDir, 'é*')).to.equal(join(tmpDir, 'login-state', '%C3%A9%2A.json'))
+    })
+
+    it('gives services that differ only in case or escaping different files', function () {
+      const paths = ['Svc', 'svc', '%53vc', 'svc%'].map(name => loginStatePath(tmpDir, name))
+      expect(new Set(paths).size).to.equal(paths.length)
+    })
+
+    it('escapes names that Windows reserves for devices', function () {
+      expect(loginStatePath(tmpDir, 'nul')).to.equal(join(tmpDir, 'login-state', '%6Eul.json'))
+      expect(loginStatePath(tmpDir, 'com1.example')).to.equal(join(tmpDir, 'login-state', '%63om1.example.json'))
+      expect(loginStatePath(tmpDir, 'console')).to.equal(join(tmpDir, 'login-state', 'console.json'))
+    })
+
+    it('rejects an empty service or one that contains NUL', function () {
+      expect(() => loginStatePath(tmpDir, '')).to.throw(TypeError)
+      expect(() => loginStatePath(tmpDir, 'a\0b')).to.throw(TypeError)
+    })
+
+    it('round-trips a service state without touching login.json', async function () {
+      await writeLoginState(tmpDir, 'default@example.com')
+      await writeLoginState(tmpDir, 'staging@example.com', service)
+
+      expect(await readLoginState(tmpDir, service)).to.deep.equal({account: 'staging@example.com'})
+      expect(await readLoginState(tmpDir)).to.deep.equal({account: 'default@example.com'})
+    })
+
+    it('reads undefined for a service that has no state while the default has some', async function () {
+      await writeLoginState(tmpDir, 'default@example.com')
+      expect(await readLoginState(tmpDir, service)).to.be.undefined
+    })
+
+    it('deletes only the requested service state', async function () {
+      const other = 'private-heroku-cli'
+      await writeLoginState(tmpDir, 'default@example.com')
+      await writeLoginState(tmpDir, 'staging@example.com', service)
+      await writeLoginState(tmpDir, 'private@example.com', other)
+
+      await deleteLoginState(tmpDir, service)
+
+      expect(await readLoginState(tmpDir, service)).to.be.undefined
+      expect(await readLoginState(tmpDir, other)).to.deep.equal({account: 'private@example.com'})
+      expect(await readLoginState(tmpDir)).to.deep.equal({account: 'default@example.com'})
+    })
+
+    it('restricts the login-state directory and file on non-Windows', async function () {
+      if (process.platform === 'win32') this.skip()
+      const stateDir = join(tmpDir, 'login-state')
+      fs.mkdirSync(stateDir, {mode: 0o755})
+      fs.chmodSync(stateDir, 0o755)
+
+      await writeLoginState(tmpDir, 'staging@example.com', service)
+
+      // eslint-disable-next-line no-bitwise
+      expect(fs.statSync(stateDir).mode & 0o777).to.equal(0o700)
+      // eslint-disable-next-line no-bitwise
+      expect(fs.statSync(loginStatePath(tmpDir, service)).mode & 0o777).to.equal(0o600)
+    })
+
+    it('refuses a symlinked login-state directory without changing its destination on non-Windows', async function () {
+      if (process.platform === 'win32') this.skip()
+      const destination = join(tmpDir, 'destination')
+      fs.mkdirSync(destination)
+      fs.symlinkSync('destination', join(tmpDir, 'login-state'))
+
+      await assert.rejects(writeLoginState(tmpDir, 'staging@example.com', service))
+
+      expect(fs.readdirSync(destination)).to.deep.equal([])
     })
   })
 })

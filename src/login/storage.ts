@@ -11,11 +11,11 @@ import {
 } from '../index.js'
 
 export const defaultLoginStorage: LoginStorage = {
-  deleteLoginState,
+  deleteLoginState: ({dataDir, service}) => deleteLoginState(dataDir, service),
   getAuth,
   hasNativeStorage: () => Boolean(getStorageConfig().credentialStore),
-  readLoginState,
+  readLoginState: ({dataDir, service}) => readLoginState(dataDir, service),
   removeAuth,
   saveAuth,
-  writeLoginState,
+  writeLoginState: ({dataDir, service}, account) => writeLoginState(dataDir, account, service),
 }

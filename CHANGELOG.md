@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.4.0](https://github.com/heroku/heroku-credential-manager/compare/heroku-credential-manager-v0.3.1...heroku-credential-manager-v0.4.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* The package no longer reads `HEROKU_HOST`, `HEROKU_API_URL`, or `HEROKU_GIT_HOST`. `Login` requires `config.apiUrl`, `config.apiHost` is removed (credentials are saved under the host of `apiUrl`), and `config.gitHost` has no default. `resolveStoredAuth` requires `host`, and `resolveApiHost`, `ResolveApiHostOptions`, and `EnvironmentReader` are removed. Hosts are lowercased and lose a `:443` port everywhere, so a credential an earlier version saved under a `:443` host is no longer found or removed, and `credentialServiceForHost` throws for a value that isn't a host. See "Migrating from 0.3" in the README.
+
+### Features
+
+* take the API endpoint from the caller instead of the environment (W-25093238) ([c3d193a](https://github.com/heroku/heroku-credential-manager/commit/c3d193a7c1ce519b5ea96425fc610ea7b529b193))
+
 ## [0.3.1](https://github.com/heroku/heroku-credential-manager/compare/heroku-credential-manager-v0.3.0...heroku-credential-manager-v0.3.1) (2026-12-02)
 
 

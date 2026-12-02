@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/heroku/heroku-credential-manager/compare/heroku-credential-manager-v0.3.0...heroku-credential-manager-v0.3.1) (2026-12-02)
+
+
+### Features
+
+* add resolveStoredAuth to find the stored credential (W-25093238) ([#92](https://github.com/heroku/heroku-credential-manager/issues/92)) ([2be30f6](https://github.com/heroku/heroku-credential-manager/commit/2be30f63db9a450ea34cf733adc002ba44ea7811))
+
 ## [0.3.0](https://github.com/heroku/heroku-credential-manager/compare/heroku-credential-manager-v0.2.1...heroku-credential-manager-v0.3.0) (2026-12-01)
 
 

@@ -6,7 +6,7 @@ import {LinuxHandler} from './credential-handlers/linux-handler.js'
 import {MacOSHandler} from './credential-handlers/macos-handler.js'
 import {NetrcHandler} from './credential-handlers/netrc-handler.js'
 import {WindowsHandler} from './credential-handlers/windows-handler.js'
-import {resolveApiHost, safeHost} from './lib/api-host.js'
+import {safeHost} from './lib/api-host.js'
 import {reportCredentialError} from './lib/credential-error-reporter.js'
 import {assertCredentialService, credentialServiceForHost, DEFAULT_CREDENTIAL_SERVICE} from './lib/credential-service.js'
 import {
@@ -117,10 +117,9 @@ const defaultAuthStorage: AuthStorage = {
  * 2. Look the credential up with `getAuth(account, host, service)`. Without an account from login state, that reads
  *    the host's netrc entry.
  *
- * `host` is the API host as `Login` gets it in `config.apiHost`, such as `api.staging.herokudev.com`, not a bare
- * `HEROKU_HOST`. It's validated and lowercased. Without it, the host is `resolveApiHost()`: the host a `Login` with no
- * endpoint configuration saves under, derived from `HEROKU_API_URL` or `HEROKU_HOST`. A caller with its own endpoint
- * configuration passes `resolveApiHost({apiHost, apiUrl, environment})`, so the lookup can't drift from `Login`.
+ * `host` is the API host `Login` saves under: its `config.apiHost`, or else the host of its `config.apiUrl`, such as
+ * `api.staging.herokudev.com`, not a bare `HEROKU_HOST`. It's required, validated, and lowercased. This package doesn't
+ * read `HEROKU_HOST` or `HEROKU_API_URL`; pass the host your Platform API client uses.
  *
  * Accounts are trimmed, and a blank one counts as none. A missing credential, or one with an empty account or token,
  * resolves `found: false`. Any other error, such as a locked or unavailable native store, is rethrown. `HEROKU_API_KEY`
@@ -128,12 +127,12 @@ const defaultAuthStorage: AuthStorage = {
  *
  * The token is a secret. Don't log the result, and send the token only to the API at `host`.
  *
- * @throws Error when `host`, or the environment it's derived from, isn't a valid host, before any I/O.
+ * @throws Error when `host` isn't a valid host, before any I/O.
  * @throws TypeError when `service` is empty, contains NUL, or isn't well-formed Unicode, before any I/O.
  */
 export async function resolveStoredAuth(options: ResolveStoredAuthOptions): Promise<StoredAuthResolution> {
   const {dataDir, storage = defaultAuthStorage} = options
-  const host = options.host === undefined ? resolveApiHost() : safeHost(options.host, 'host')
+  const host = safeHost(options.host, 'host')
   const service = options.service ?? credentialServiceForHost(host)
   assertCredentialService(service)
 
@@ -246,7 +245,6 @@ export {LinuxHandler} from './credential-handlers/linux-handler.js'
 export {MacOSHandler} from './credential-handlers/macos-handler.js'
 export {NetrcHandler} from './credential-handlers/netrc-handler.js'
 export {WindowsHandler} from './credential-handlers/windows-handler.js'
-export {resolveApiHost} from './lib/api-host.js'
 export {setCredentialErrorReporter} from './lib/credential-error-reporter.js'
 export type {CredentialErrorContext, CredentialErrorOperation, CredentialErrorReporter} from './lib/credential-error-reporter.js'
 export {credentialServiceForHost, DEFAULT_API_HOST, DEFAULT_CREDENTIAL_SERVICE} from './lib/credential-service.js'
@@ -272,13 +270,11 @@ export type {
 export type {
   AuthEntry,
   AuthStorage,
-  EnvironmentReader,
   KeychainAuthEntry,
   LoginState,
   LoginStateLocation,
   LoginStateRead,
   NetrcAuthEntry,
-  ResolveApiHostOptions,
   ResolveStoredAuthOptions,
   StoredAuthResolution,
 } from './lib/types.js'

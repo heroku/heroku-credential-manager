@@ -282,7 +282,7 @@ const apiClient: HerokuApiClientLike = {
   async delete<T>() { return {body: undefined as T, headers: {}, status: 204} },
   async get<T>() { return {body: undefined as T, headers: {}, status: 200} },
 }
-const dependencies: LoginDependencies = {apiClientForToken: () => apiClient, fetch: fetchLike}
+const dependencies: LoginDependencies = {apiClientForToken: () => apiClient, config, fetch: fetchLike}
 const prompt: LoginPrompt = {
   async accessToken() { return 'token' },
   async email() { return 'package-fixture@example.com' },
@@ -430,7 +430,7 @@ const injectedFetch = async (url, init) => {
 }
 const login = new loginModule.Login({
   apiClientForToken,
-  config: {requestTimeoutMs: 4321},
+  config: {apiUrl: 'https://api.heroku.com', gitHost: 'git.heroku.com', requestTimeoutMs: 4321},
   fetch: injectedFetch,
   prompt,
   storage,
@@ -547,6 +547,7 @@ const w3ApiClient = {
 const w3FactoryTokens = []
 const w3Login = new loginModule.Login({
   apiClientForToken(token) { w3FactoryTokens.push(token); return w3ApiClient },
+  config: {apiUrl: 'https://api.heroku.com', gitHost: 'git.heroku.com'},
   environment: {get() { return undefined }},
   fetch: w3Fetch,
   prompt: w3Prompt,

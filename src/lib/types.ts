@@ -48,31 +48,15 @@ export interface AuthStorage {
   readLoginState(location: LoginStateLocation): Promise<undefined | {readonly account: string}>
 }
 
-/** Reads environment variables. `process.env` is read when none is given. */
-export interface EnvironmentReader {
-  /** Returns the value of an environment variable, if set. */
-  get(name: string): string | undefined
-}
-
-/** The endpoint configuration `resolveApiHost` reads, as `Login` gets it in `config` and `environment`. */
-export type ResolveApiHostOptions = {
-  /** Explicit API host, with optional port. Wins over `apiUrl` and the environment. */
-  readonly apiHost?: string | undefined
-  /** Explicit API URL. Wins over the environment. */
-  readonly apiUrl?: string | undefined
-  /** Reads `HEROKU_API_URL` and `HEROKU_HOST`. Defaults to `process.env`. */
-  readonly environment?: EnvironmentReader | undefined
-}
-
 export type ResolveStoredAuthOptions = {
   /** Directory holding login state. Without it, only the host's netrc entry is read. */
   readonly dataDir?: string | undefined
   /**
-   * The API host, with optional port, such as `api.heroku.com`: the host `Login` gets as `config.apiHost`, not a bare
-   * `HEROKU_HOST`. It's validated and lowercased. Defaults to `resolveApiHost()`, the host a `Login` with no endpoint
-   * configuration uses. The caller sends the token only to the API at this host.
+   * The API host, with optional port, such as `api.heroku.com`: the host `Login` gets as `config.apiHost`, or else the
+   * host of its `config.apiUrl`. Not a bare `HEROKU_HOST`. Required, validated, and lowercased. The caller sends the
+   * token only to the API at this host.
    */
-  readonly host?: string | undefined
+  readonly host: string
   /** Native credential service. Defaults to `credentialServiceForHost(host)`. */
   readonly service?: string | undefined
   /** Defaults to this package's native store, `.netrc`, and login state. */

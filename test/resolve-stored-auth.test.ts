@@ -13,7 +13,7 @@ import type {LoginStorage} from '../src/login/types.js'
 import {MacOSHandler} from '../src/credential-handlers/macos-handler.js'
 import {NetrcHandler} from '../src/credential-handlers/netrc-handler.js'
 import {
-  credentialServiceForHost, DEFAULT_CREDENTIAL_SERVICE, resolveStoredAuth, writeLoginState,
+  DEFAULT_CREDENTIAL_SERVICE, resolveStoredAuth, writeLoginState,
 } from '../src/index.js'
 import {MissingCredentialError} from '../src/lib/missing-credential-error.js'
 import {NativeCredentialNotFoundError} from '../src/native-credential-not-found-error.js'
@@ -96,35 +96,20 @@ describe('resolveStoredAuth', function () {
     expect(storage.getAuth.calledOnceWithExactly('state@example.com', STAGING_HOST, STAGING_SERVICE)).to.be.true
   })
 
-  it('defaults the host to the one Login derives from the environment', async function () {
-    for (const [values, host] of [
-      [{}, 'api.heroku.com'],
-      [{HEROKU_HOST: 'staging.herokudev.com'}, STAGING_HOST],
-      [{HEROKU_HOST: 'https://api.staging.herokudev.com:8443'}, 'api.staging.herokudev.com:8443'],
-      [{HEROKU_API_URL: 'https://api.staging.herokudev.com'}, STAGING_HOST],
-    ] as const) {
-      sinon.stub(process, 'env').value(values)
-      const storage = fakeStorage()
-      // eslint-disable-next-line no-await-in-loop
-      await resolveStoredAuth({dataDir: '/data', storage})
-      const service = credentialServiceForHost(host)
-      expect(storage.getAuth.calledOnceWithExactly('state@example.com', host, service), host).to.be.true
-      sinon.restore()
-    }
+  it('ignores HEROKU_HOST and HEROKU_API_URL', async function () {
+    sinon.stub(process, 'env').value({HEROKU_API_URL: 'https://attacker.test', HEROKU_HOST: 'attacker.test'})
+    const storage = fakeStorage()
+    await resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage})
+    expect(storage.getAuth.calledOnceWithExactly('state@example.com', 'api.heroku.com', 'heroku-cli')).to.be.true
   })
 
-  it('rejects an invalid host, or an invalid environment host, before any I/O', async function () {
-    for (const host of ['https://api.heroku.com', 'api.heroku.com/path', '', 'api heroku.com']) {
+  it('rejects a missing or invalid host before any I/O', async function () {
+    for (const host of [undefined, 'https://api.heroku.com', 'api.heroku.com/path', '', 'api heroku.com']) {
       const storage = fakeStorage()
       // eslint-disable-next-line no-await-in-loop
-      await expect(resolveStoredAuth({dataDir: '/data', host, storage}), host).to.be.rejectedWith('host must be')
-      expect(storage.readLoginState.notCalled && storage.getAuth.notCalled, host).to.be.true
+      await expect(resolveStoredAuth({dataDir: '/data', host: host as string, storage}), String(host)).to.be.rejectedWith('host must be')
+      expect(storage.readLoginState.notCalled && storage.getAuth.notCalled, String(host)).to.be.true
     }
-
-    sinon.stub(process, 'env').value({HEROKU_HOST: 'attacker.test'})
-    const storage = fakeStorage()
-    await expect(resolveStoredAuth({dataDir: '/data', storage})).to.be.rejectedWith('HEROKU_HOST')
-    expect(storage.readLoginState.notCalled && storage.getAuth.notCalled).to.be.true
   })
 
   it('uses an explicit service', async function () {

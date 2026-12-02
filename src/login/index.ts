@@ -18,7 +18,7 @@ import type {
 
 import {resolveStoredAuth} from '../index.js'
 import {
-  processEnvironment, resolveApiEndpoint, safeEndpointUrl, safeHost, safeUrl,
+  resolveApiEndpoint, safeEndpointUrl, safeHost, safeUrl,
 } from '../lib/api-host.js'
 import {credentialServiceForHost, isValidCredentialService} from '../lib/credential-service.js'
 import {normalizedAccount} from '../lib/login-state.js'
@@ -78,6 +78,10 @@ const missingPrompt: LoginPrompt = {
   },
 }
 
+const defaultEnvironment: LoginEnvironment = {
+  get: name => process.env[name],
+}
+
 type ResolvedConfig = Pick<LoginConfig, 'dataDir' | 'gitHost' | 'requestTimeoutMs' | 'ssoUrl'>
   & Required<Pick<LoginConfig, 'apiHost' | 'apiUrl' | 'credentialService' | 'hostname' | 'loginHost' | 'timeoutMs'>>
 
@@ -99,17 +103,15 @@ function credentialService(value: string | undefined, apiHost: string): string {
 }
 
 function resolveConfig(config: LoginConfig, environment: LoginEnvironment): ResolvedConfig {
-  const api = resolveApiEndpoint(config, environment)
-  const {apiHost, apiUrl} = api
+  const {apiHost, apiUrl} = resolveApiEndpoint(config)
   const loginHost = safeEndpointUrl(config.loginHost ?? environment.get('HEROKU_LOGIN_HOST') ?? 'https://cli-auth.heroku.com', 'loginHost').href.replace(/\/$/, '')
   const configuredSsoUrl = config.ssoUrl ?? environment.get('SSO_URL')
-  const configuredGitHost = config.gitHost ?? environment.get('HEROKU_GIT_HOST') ?? api.gitHost
   return {
     apiHost,
     apiUrl,
     credentialService: credentialService(config.credentialService, apiHost),
     dataDir: config.dataDir,
-    gitHost: configuredGitHost === undefined ? undefined : safeHost(configuredGitHost, 'gitHost'),
+    gitHost: config.gitHost === undefined ? undefined : safeHost(config.gitHost, 'gitHost'),
     hostname: config.hostname ?? os.hostname(),
     loginHost,
     requestTimeoutMs: config.requestTimeoutMs,
@@ -240,8 +242,8 @@ export class Login {
    * @param dependencies - Adapters and trusted configuration
    */
   constructor(dependencies: LoginDependencies) {
-    this.environment = dependencies.environment ?? processEnvironment
-    this.config = resolveConfig(dependencies.config ?? {}, this.environment)
+    this.environment = dependencies.environment ?? defaultEnvironment
+    this.config = resolveConfig(dependencies.config, this.environment)
     this.credentialHosts = [...new Set([this.config.apiHost, this.config.gitHost].filter((host): host is string => host !== undefined))]
     this.fetch = dependencies.fetch
     this.apiClientForToken = dependencies.apiClientForToken

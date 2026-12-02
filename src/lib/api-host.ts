@@ -33,8 +33,9 @@ export function safeEndpointUrl(value: string, description: string): URL {
 }
 
 /**
- * Validates a host with an optional port, and returns it as `URL` writes it: lowercased, without the default `:443`.
- * So `api.heroku.com:443` and `api.heroku.com` name the same host and credential service.
+ * Validates a host with an optional port, and returns it lowercased, without a `:443` port. So `api.heroku.com:443` and
+ * `api.heroku.com` name the same host and credential service. `Login`, `resolveStoredAuth`, and
+ * `credentialServiceForHost` all normalize hosts with this.
  */
 export function safeHost(value: string, description: string): string {
   if (typeof value !== 'string' || !value || /[\s\0#/?@\\]/.test(value)) {
@@ -56,12 +57,12 @@ export function safeHost(value: string, description: string): string {
 }
 
 /**
- * The API endpoint `Login` uses: the validated `apiUrl` without a trailing slash, and its host. An explicit `apiHost`
- * is validated with {@link safeHost}; otherwise it's the `URL` host of `apiUrl`, so `https://api.heroku.com:443` saves
- * under `api.heroku.com`.
+ * The API endpoint `Login` uses: the validated `apiUrl` without a trailing slash, and its host normalized by
+ * {@link safeHost}. So `https://api.heroku.com:443` and `http://localhost:443` save under `api.heroku.com` and
+ * `localhost`, the same hosts `resolveStoredAuth` and `credentialServiceForHost` look up for `api.heroku.com:443` and
+ * `localhost:443`.
  */
-export function resolveApiEndpoint(options: {readonly apiHost?: string, readonly apiUrl: string}): {apiHost: string, apiUrl: string} {
-  const parsedApiUrl = safeEndpointUrl(options.apiUrl, 'apiUrl')
-  const apiHost = options.apiHost === undefined ? parsedApiUrl.host : safeHost(options.apiHost, 'apiHost')
-  return {apiHost, apiUrl: parsedApiUrl.href.replace(/\/$/, '')}
+export function resolveApiEndpoint(apiUrl: string): {apiHost: string, apiUrl: string} {
+  const parsedApiUrl = safeEndpointUrl(apiUrl, 'apiUrl')
+  return {apiHost: safeHost(parsedApiUrl.host, 'apiUrl'), apiUrl: parsedApiUrl.href.replace(/\/$/, '')}
 }

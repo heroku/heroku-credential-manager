@@ -52,9 +52,9 @@ export type ResolveStoredAuthOptions = {
   /** Directory holding login state. Without it, only the host's netrc entry is read. */
   readonly dataDir?: string | undefined
   /**
-   * The API host, with optional port, such as `api.heroku.com`: the host `Login` gets as `config.apiHost`, or else the
-   * host of its `config.apiUrl`. Not a bare `HEROKU_HOST`. Required, validated, and lowercased. The caller sends the
-   * token only to the API at this host.
+   * The API host, with optional port, such as `api.heroku.com`: the host of the `config.apiUrl` given to `Login`. Not a
+   * bare `HEROKU_HOST`. Required and validated; it's lowercased and loses a `:443` port, as `Login` saves it. The caller
+   * sends the token only to the API at this host.
    */
   readonly host: string
   /** Native credential service. Defaults to `credentialServiceForHost(host)`. */

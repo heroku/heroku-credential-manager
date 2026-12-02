@@ -299,6 +299,15 @@ describe('resolveStoredAuth', function () {
         account: 'netrc@example.com', found: true, loginState: {consulted: false}, token: 'netrc-token',
       })
     })
+
+    it('reads the netrc entry Login saves for a :443 host in forced-netrc mode', async function () {
+      process.env.HEROKU_NETRC_WRITE = 'true'
+      const netrcGetAuth = sinon.stub(NetrcHandler.prototype, 'getAuth').resolves({login: 'netrc@example.com', password: 'netrc-token'})
+
+      await resolveStoredAuth({host: 'API.Heroku.com:443'})
+
+      expect(netrcGetAuth.calledOnceWithExactly('api.heroku.com')).to.be.true
+    })
   })
 
   it('types: a LoginStorage is an AuthStorage, and found and consulted narrow the result', function () {

@@ -172,7 +172,6 @@ function loginFixture(overrides: LoginFixtureOverrides = {}) {
   const timers = overrides.timers ?? fakeTimers()
   const login = new Login({
     config: {
-      apiHost: 'api.heroku.test',
       apiUrl: 'https://api.heroku.test',
       credentialService: 'heroku-cli',
       dataDir: '/fixture/data',
@@ -479,8 +478,9 @@ describe('Login', function () {
     })
 
     it('requires an API URL', function () {
-      for (const config of [undefined, {}, {apiHost: 'api.heroku.com'}]) {
-        expect(() => loginFixture({config: config as unknown as LoginConfig}), JSON.stringify(config)).to.throw()
+      for (const config of [undefined, {}, {gitHost: 'git.heroku.com'}]) {
+        expect(() => new Login({apiClientForToken: () => new FakeApiClient(), config: config as unknown as LoginConfig}), JSON.stringify(config))
+          .to.throw('apiUrl must be an absolute HTTPS URL')
       }
     })
 
@@ -489,7 +489,7 @@ describe('Login', function () {
         [{apiUrl: 'https://api.heroku.com'}, ['api.heroku.com']],
         [{apiUrl: 'https://api.heroku.com', gitHost: 'git.heroku.com'}, ['api.heroku.com', 'git.heroku.com']],
         [{apiUrl: 'https://custom-api.example.test', gitHost: 'git.custom.test'}, ['custom-api.example.test', 'git.custom.test']],
-        [{apiHost: 'same.heroku.test', apiUrl: 'https://same.heroku.test', gitHost: 'same.heroku.test'}, ['same.heroku.test']],
+        [{apiUrl: 'https://same.heroku.test', gitHost: 'same.heroku.test'}, ['same.heroku.test']],
       ] as const) {
         const saveAuth = sinon.stub().resolves()
         const fixture = loginFixture({config, storage: storage({saveAuth})})
@@ -500,26 +500,27 @@ describe('Login', function () {
       }
     })
 
-    it('saves under the host and service that resolveStoredAuth reads for the same host', async function () {
-      for (const [config, host] of [
-        [{apiUrl: 'https://api.heroku.com'}, 'api.heroku.com'],
-        [{apiUrl: 'https://API.Staging.HerokuDev.com/'}, 'api.staging.herokudev.com'],
-        [{apiUrl: 'https://api.staging.herokudev.com:443'}, 'api.staging.herokudev.com'],
-        [{apiHost: 'API.Staging.HerokuDev.com:443', apiUrl: 'https://api.staging.herokudev.com'}, 'api.staging.herokudev.com'],
-        [{apiUrl: 'https://custom.example.test:8443'}, 'custom.example.test:8443'],
-        [{apiHost: 'Custom.Example.test', apiUrl: 'https://custom.example.test'}, 'custom.example.test'],
+    it('saves under the host and service that resolveStoredAuth and credentialServiceForHost give for the URL host', async function () {
+      // [apiUrl, lookup host as a caller might write it, host saved under, service saved under]
+      for (const [apiUrl, lookupHost, host, service] of [
+        ['https://api.heroku.com', 'api.heroku.com', 'api.heroku.com', 'heroku-cli'],
+        ['https://api.heroku.com:443', 'API.Heroku.com:443', 'api.heroku.com', 'heroku-cli'],
+        ['https://API.Staging.HerokuDev.com/', 'API.Staging.HerokuDev.com', 'api.staging.herokudev.com', 'heroku-cli@api.staging.herokudev.com'],
+        ['https://api.staging.herokudev.com:443', 'api.staging.herokudev.com:443', 'api.staging.herokudev.com', 'heroku-cli@api.staging.herokudev.com'],
+        ['https://custom.example.test:8443', 'custom.example.test:8443', 'custom.example.test:8443', 'heroku-cli@custom.example.test:8443'],
+        // URL keeps :443 for http, so `new URL(apiUrl).host` is `localhost:443` here.
+        ['http://localhost:443', 'localhost:443', 'localhost', 'heroku-cli@localhost'],
       ] as const) {
-        const label = JSON.stringify(config)
         const saveAuth = sinon.stub().resolves()
-        const fixture = loginFixture({config, storage: storage({saveAuth})})
+        const fixture = loginFixture({config: {apiUrl}, storage: storage({saveAuth})})
         queueInteractive(fixture.fetch)
         await fixture.login.login({method: 'interactive'})
 
-        expect(saveAuth.firstCall.args[2][0], label).to.equal(host)
-        expect(saveAuth.firstCall.args[3], label).to.equal(credentialServiceForHost(host))
+        expect(saveAuth.firstCall.args.slice(2), apiUrl).to.deep.equal([[host], service])
         const getAuth = sinon.stub().resolves({account: 'user@example.com', token: 'token'})
-        await resolveStoredAuth({host: host.toUpperCase(), storage: storage({getAuth})})
-        expect(getAuth.firstCall.args.slice(1), label).to.deep.equal([host, saveAuth.firstCall.args[3]])
+        await resolveStoredAuth({host: lookupHost, storage: storage({getAuth})})
+        expect(getAuth.firstCall.args.slice(1), apiUrl).to.deep.equal([host, service])
+        expect(credentialServiceForHost(lookupHost), apiUrl).to.equal(service)
       }
     })
 
@@ -540,31 +541,26 @@ describe('Login', function () {
       expect(open.calledOnceWith('https://cli-auth.staging.heroku.com/browser/abc')).to.be.true
     })
 
-    it('preserves custom API ports for login HTTP and credential storage', async function () {
-      for (const apiUrl of ['https://custom-api.example.test:8443', 'https://custom-api.example.test:443', 'http://localhost:4567', 'http://[::1]:4567']) {
+    it('keeps non-default API ports for login HTTP and credential storage, and drops :443', async function () {
+      for (const [apiUrl, requestUrl, host] of [
+        ['https://custom-api.example.test:8443', 'https://custom-api.example.test:8443', 'custom-api.example.test:8443'],
+        ['https://custom-api.example.test:443', 'https://custom-api.example.test', 'custom-api.example.test'],
+        ['http://localhost:4567', 'http://localhost:4567', 'localhost:4567'],
+        ['http://[::1]:4567', 'http://[::1]:4567', '[::1]:4567'],
+      ]) {
         const saveAuth = sinon.stub().resolves()
         const fixture = loginFixture({config: {apiUrl}, storage: storage({saveAuth})})
         queueInteractive(fixture.fetch)
         await fixture.login.login({method: 'interactive'})
-        expect(fixture.fetch.requests[0].url).to.equal(`${new URL(apiUrl).href.replace(/\/$/, '')}/oauth/authorizations`)
-        expect(saveAuth.firstCall.args[2][0]).to.equal(new URL(apiUrl).host)
+        expect(fixture.fetch.requests[0].url, apiUrl).to.equal(`${requestUrl}/oauth/authorizations`)
+        expect(saveAuth.firstCall.args[2][0], apiUrl).to.equal(host)
       }
     })
 
-    it('accepts explicit host ports including bracketed IPv6', async function () {
-      for (const apiHost of ['custom-api.example.test:8443', 'custom-api.example.test:443', '[::1]:4567']) {
-        const saveAuth = sinon.stub().resolves()
-        const fixture = loginFixture({config: {apiHost, apiUrl: 'https://custom-api.example.test'}, storage: storage({saveAuth})})
-        queueInteractive(fixture.fetch)
-        await fixture.login.login({method: 'interactive'})
-        expect(saveAuth.firstCall.args[2][0]).to.equal(apiHost.replace(/:443$/, ''))
-      }
-    })
-
-    it('normalizes an explicit API host in the derived credential service', async function () {
+    it('normalizes the API URL host in the derived credential service', async function () {
       const saveAuth = sinon.stub().resolves()
       const fixture = loginFixture({
-        config: {apiHost: 'CUSTOM-API.EXAMPLE.TEST:8443', apiUrl: 'https://custom-api.example.test:8443'},
+        config: {apiUrl: 'https://CUSTOM-API.EXAMPLE.TEST:8443'},
         storage: storage({saveAuth}),
       })
       queueInteractive(fixture.fetch)
@@ -588,11 +584,10 @@ describe('Login', function () {
 
     it('rejects unsafe URL and hostname destinations before sending or persisting credentials', async function () {
       const unsafeConfigs = [
-        {apiHost: 'https://api.heroku.test'},
-        {apiHost: 'api.heroku.test:invalid'},
-        {apiHost: 'api.heroku.test:65536'},
-        {apiHost: 'api.heroku.test/path'},
-        {apiHost: '::1:4567'},
+        {gitHost: 'https://git.heroku.test'},
+        {gitHost: 'git.heroku.test:invalid'},
+        {gitHost: 'git.heroku.test:65536'},
+        {gitHost: '::1:4567'},
         {apiUrl: 'http://attacker.test'},
         {apiUrl: 'https://user:password@api.heroku.test'},
         {apiUrl: 'https://api.heroku.test/path?secret=value'},
@@ -1096,7 +1091,7 @@ describe('Login', function () {
       const {api, fetch, login, output: loginOutput} = loginFixture({
         browser: {open},
         config: {
-          apiHost: 'api.heroku.test', apiUrl: 'https://api.heroku.test', gitHost: 'git.heroku.test', ssoUrl: 'https://configured.sso/login',
+          apiUrl: 'https://api.heroku.test', gitHost: 'git.heroku.test', ssoUrl: 'https://configured.sso/login',
         },
         prompt: prompt({organization}),
       })
@@ -1867,13 +1862,19 @@ describe('Login logout', function () {
     expect(fixture.api.requests.filter(request => request.path.includes('/oauth/authorizations/') && request.method === 'DELETE')).to.deep.equal([])
   })
 
-  it('preserves custom API ports without adding a production Git cleanup host', async function () {
-    for (const apiUrl of ['https://custom-api.example.test:8443', 'https://custom-api.example.test:443', 'http://localhost:4567', 'http://[::1]:4567']) {
+  it('removes from the saved API host without adding a production Git cleanup host', async function () {
+    for (const [apiUrl, host] of [
+      ['https://custom-api.example.test:8443', 'custom-api.example.test:8443'],
+      ['https://custom-api.example.test:443', 'custom-api.example.test'],
+      ['http://localhost:4567', 'localhost:4567'],
+      ['http://localhost:443', 'localhost'],
+      ['http://[::1]:4567', '[::1]:4567'],
+    ]) {
       const removeAuth = sinon.stub().resolves()
       const fixture = loginFixture({config: {apiUrl}, storage: storage({removeAuth})})
       fixture.api.responses.push(response({}), response([], 401))
       await fixture.login.logout(entry)
-      expect(removeAuth.calledOnceWith(entry.account, [new URL(apiUrl).host])).to.be.true
+      expect(removeAuth.firstCall.args.slice(0, 2), apiUrl).to.deep.equal([entry.account, [host]])
     }
   })
 
@@ -1881,7 +1882,7 @@ describe('Login logout', function () {
     const saveAuth = sinon.stub().resolves()
     const removeAuth = sinon.stub().resolves()
     const fixture = loginFixture({
-      config: {apiHost: 'same.heroku.test', apiUrl: 'https://same.heroku.test', gitHost: 'same.heroku.test'},
+      config: {apiUrl: 'https://same.heroku.test', gitHost: 'same.heroku.test'},
       storage: storage({removeAuth, saveAuth}),
     })
     queueInteractive(fixture.fetch, entry.account, entry.token)

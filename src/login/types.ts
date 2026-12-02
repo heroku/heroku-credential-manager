@@ -145,26 +145,23 @@ export interface LoginStorage extends AuthStorage {
 /** Trusted endpoints and timing behavior for login and logout. */
 export type LoginConfig = {
   /**
-   * Trusted credential lookup/storage host for the API, with optional port.
-   * Defaults to the host derived from `apiUrl`.
-   */
-  apiHost?: string
-  /**
    * Trusted API base URL, required. It must be absolute HTTPS (HTTP is allowed only for loopback) and must not include
    * credentials. Supply a base URL without a query or fragment; login appends API paths to this value. A path prefix is
    * allowed. This package doesn't read `HEROKU_HOST` or `HEROKU_API_URL`: pass the URL your Platform API client uses.
+   * Credentials are saved under its host, lowercased and without a `:443` port: `https://api.heroku.com:443` saves under
+   * `api.heroku.com`.
    */
   apiUrl: string
   /**
    * Native credential-store service namespace. Defaults to `heroku-cli` for `api.heroku.com`; other API hosts derive
-   * `heroku-cli@<normalized apiHost>`, including an explicit port. A custom value must be nonempty, well-formed Unicode, and contain no NUL.
+   * `heroku-cli@<host>` from the host of `apiUrl`, keeping any port other than `:443`. A custom value must be nonempty, well-formed Unicode, and contain no NUL.
    * Each service keeps its own native account-selection state; see `LoginStateLocation`.
    */
   credentialService?: string
   /** Directory containing native credential account-selection state. */
   dataDir?: string
   /**
-   * Trusted Git credential host, with optional port. It is distinct from `apiHost` and receives the same credential.
+   * Trusted Git credential host, with optional port. It is distinct from the API host and receives the same credential.
    * There's no default, and `apiUrl` doesn't imply one: set this to opt in to Git credential storage.
    */
   gitHost?: string

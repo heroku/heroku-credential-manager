@@ -117,9 +117,9 @@ const defaultAuthStorage: AuthStorage = {
  * 2. Look the credential up with `getAuth(account, host, service)`. Without an account from login state, that reads
  *    the host's netrc entry.
  *
- * `host` is the API host `Login` saves under: its `config.apiHost`, or else the host of its `config.apiUrl`, such as
- * `api.staging.herokudev.com`, not a bare `HEROKU_HOST`. It's required, validated, and lowercased. This package doesn't
- * read `HEROKU_HOST` or `HEROKU_API_URL`; pass the host your Platform API client uses.
+ * `host` is the host of the `config.apiUrl` given to `Login`, such as `api.staging.herokudev.com`, not a bare
+ * `HEROKU_HOST`. It's required and validated, and it's lowercased and loses a `:443` port, as `Login` saves it. This
+ * package doesn't read `HEROKU_HOST` or `HEROKU_API_URL`; pass the host your Platform API client uses.
  *
  * Accounts are trimmed, and a blank one counts as none. A missing credential, or one with an empty account or token,
  * resolves `found: false`. Any other error, such as a locked or unavailable native store, is rethrown. `HEROKU_API_KEY`

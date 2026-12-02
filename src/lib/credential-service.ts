@@ -1,3 +1,5 @@
+import {safeHost} from './api-host.js'
+
 /** The default credential-store service name for the Heroku CLI. */
 export const DEFAULT_CREDENTIAL_SERVICE = 'heroku-cli'
 
@@ -9,9 +11,15 @@ export const DEFAULT_API_HOST = 'api.heroku.com'
  * (`api.heroku.com`) uses the bare `heroku-cli` service; every other host is
  * namespaced as `heroku-cli@<host>` so that staging and development credentials
  * never collide with production credentials in the OS keychain.
+ *
+ * The host is normalized the way `Login` saves it: lowercased, without a `:443` port. So `API.Heroku.com:443` gives
+ * `heroku-cli`, and `api.example.test:8443` gives `heroku-cli@api.example.test:8443`.
+ *
+ * @throws Error when `apiHost` isn't a host with an optional port.
  */
 export function credentialServiceForHost(apiHost: string): string {
-  return apiHost === DEFAULT_API_HOST ? DEFAULT_CREDENTIAL_SERVICE : `${DEFAULT_CREDENTIAL_SERVICE}@${apiHost}`
+  const host = safeHost(apiHost, 'apiHost')
+  return host === DEFAULT_API_HOST ? DEFAULT_CREDENTIAL_SERVICE : `${DEFAULT_CREDENTIAL_SERVICE}@${host}`
 }
 
 /** Lone UTF-16 surrogates. They encode to U+FFFD, so two different services would share one name. */

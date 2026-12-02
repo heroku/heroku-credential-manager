@@ -59,6 +59,14 @@ describe('login-state', function () {
       fs.writeFileSync(join(tmpDir, 'login.json'), JSON.stringify({account: 123}))
       expect(await readLoginState(defaultAt(tmpDir))).to.be.undefined
     })
+
+    it('trims the account, and returns undefined for a blank one', async function () {
+      fs.writeFileSync(join(tmpDir, 'login.json'), JSON.stringify({account: ' user@example.com\n'}))
+      expect(await readLoginState(defaultAt(tmpDir))).to.deep.equal({account: 'user@example.com'})
+
+      fs.writeFileSync(join(tmpDir, 'login.json'), JSON.stringify({account: ' \t '}))
+      expect(await readLoginState(defaultAt(tmpDir))).to.be.undefined
+    })
   })
 
   describe('writeLoginState', function () {

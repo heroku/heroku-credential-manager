@@ -17,6 +17,9 @@ import type {
 } from './types.js'
 
 import {resolveStoredAuth} from '../index.js'
+import {
+  processEnvironment, resolveApiEndpoint, safeEndpointUrl, safeHost, safeUrl,
+} from '../lib/api-host.js'
 import {credentialServiceForHost, isValidCredentialService} from '../lib/credential-service.js'
 import {normalizedAccount} from '../lib/login-state.js'
 import {browserLogin} from './browser.js'
@@ -34,11 +37,6 @@ const LOGIN_TIMEOUT = 10 * 60 * 1000
 const MAX_AUTHORIZATION_PAGES = 500
 const REDACTED_TOKEN_ASTERISKS = '*'.repeat(10)
 const METHODS = new Set<LoginMethod>(['browser', 'interactive', 'sso'])
-const ALLOWED_HEROKU_DOMAINS = ['heroku.com', 'herokai.com', 'herokuspace.com', 'herokudev.com']
-
-const defaultEnvironment: LoginEnvironment = {
-  get: name => process.env[name],
-}
 
 const defaultOutput: LoginOutput = {
   warn: message => console.warn(message),
@@ -88,90 +86,6 @@ type Authorization = {
   id?: unknown
 }
 
-function isLoopback(hostname: string): boolean {
-  return hostname === 'localhost' || hostname === '::1' || hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(hostname)
-}
-
-function isAllowedHerokuHostname(hostname: string): boolean {
-  const normalized = hostname.toLowerCase()
-  return isLoopback(normalized) || ALLOWED_HEROKU_DOMAINS.some(domain => normalized === domain || normalized.endsWith(`.${domain}`))
-}
-
-function safeUrl(value: string, description: string): URL {
-  let url: URL
-  try {
-    url = new URL(value)
-  } catch {
-    throw new Error(`${description} must be an absolute HTTPS URL`)
-  }
-
-  const safeProtocol = url.protocol === 'https:' || (url.protocol === 'http:' && isLoopback(url.hostname))
-  if (!safeProtocol || url.username || url.password) {
-    throw new Error(`${description} must be an absolute HTTPS URL without credentials`)
-  }
-
-  return url
-}
-
-function safeEndpointUrl(value: string, description: string): URL {
-  const url = safeUrl(value, description)
-  // URL normalizes empty delimiters away (`?`/`#` become empty search/hash), so inspect the trusted input syntax too.
-  if (value.includes('?') || value.includes('#')) throw new Error(`${description} must not include a query or fragment`)
-  return url
-}
-
-function safeHost(value: string, description: string): string {
-  if (!value || /[\s\0#/?@\\]/.test(value)) throw new Error(`${description} must be a non-empty host with an optional port`)
-  const normalized = value.toLowerCase()
-  const authority = /^(?:\[[^\]]+]|[^:]+)(?::\d+)?$/
-  if (!authority.test(normalized)) throw new Error(`${description} must be a non-empty host with an optional port`)
-  try {
-    const parsed = new URL(`https://${normalized}`)
-    if (urlHost(`https://${normalized}`, parsed) !== normalized || parsed.pathname !== '/' || parsed.username || parsed.password) {
-      throw new Error('Invalid host')
-    }
-  } catch {
-    throw new Error(`${description} must be a non-empty host with an optional port`)
-  }
-
-  return normalized
-}
-
-function urlHost(value: string, url: URL): string {
-  const authority = value.match(/^[a-z][\d+.a-z-]*:\/\/([^#/?]*)/i)?.[1]
-  const port = authority?.match(/(?:]|[^:]):(\d+)$/)?.[1]
-  return port ? `${url.hostname}:${port}` : url.host
-}
-
-function configuredApi(environment: LoginEnvironment): {apiUrl: string, gitHost?: string} {
-  const configuredApiUrl = environment.get('HEROKU_API_URL')
-  if (configuredApiUrl) {
-    const url = safeEndpointUrl(configuredApiUrl, 'HEROKU_API_URL')
-    // Only the origin: the API calls made with the caller's API client use its
-    // own base URL, so a path here would apply to the token request alone.
-    if (url.pathname !== '/') throw new Error('HEROKU_API_URL must not include a path')
-    if (!isAllowedHerokuHostname(url.hostname)) throw new Error('HEROKU_API_URL must use a Heroku or loopback host')
-    return {apiUrl: configuredApiUrl}
-  }
-
-  const configuredHost = environment.get('HEROKU_HOST')
-  if (!configuredHost) return {apiUrl: 'https://api.heroku.com', gitHost: 'git.heroku.com'}
-  if (/^https?:\/\//i.test(configuredHost)) {
-    const url = safeUrl(configuredHost, 'HEROKU_HOST')
-    if (url.pathname !== '/' || url.search || url.hash || !isAllowedHerokuHostname(url.hostname)) {
-      throw new Error('HEROKU_HOST must be a Heroku or loopback host without a path, query, or fragment')
-    }
-
-    return {apiUrl: configuredHost, gitHost: urlHost(configuredHost, url)}
-  }
-
-  const host = safeHost(configuredHost.toLowerCase(), 'HEROKU_HOST')
-  const {hostname} = new URL(`https://${host}`)
-  if (!isAllowedHerokuHostname(hostname)) throw new Error('HEROKU_HOST must be a Heroku or loopback host')
-  const baseHost = host.replace(/^api\./, '')
-  return {apiUrl: `https://api.${baseHost}`, gitHost: `git.${baseHost}`}
-}
-
 function credentialService(value: string | undefined, apiHost: string): string {
   if (value !== undefined) {
     if (!isValidCredentialService(value)) {
@@ -185,14 +99,11 @@ function credentialService(value: string | undefined, apiHost: string): string {
 }
 
 function resolveConfig(config: LoginConfig, environment: LoginEnvironment): ResolvedConfig {
-  const api = config.apiUrl === undefined ? configuredApi(environment) : {apiUrl: config.apiUrl}
-  const configuredApiUrl = api.apiUrl
-  const parsedApiUrl = safeEndpointUrl(configuredApiUrl, 'apiUrl')
-  const apiUrl = parsedApiUrl.href.replace(/\/$/, '')
+  const api = resolveApiEndpoint(config, environment)
+  const {apiHost, apiUrl} = api
   const loginHost = safeEndpointUrl(config.loginHost ?? environment.get('HEROKU_LOGIN_HOST') ?? 'https://cli-auth.heroku.com', 'loginHost').href.replace(/\/$/, '')
   const configuredSsoUrl = config.ssoUrl ?? environment.get('SSO_URL')
   const configuredGitHost = config.gitHost ?? environment.get('HEROKU_GIT_HOST') ?? api.gitHost
-  const apiHost = config.apiHost === undefined ? urlHost(configuredApiUrl, parsedApiUrl).toLowerCase() : safeHost(config.apiHost, 'apiHost')
   return {
     apiHost,
     apiUrl,
@@ -329,7 +240,7 @@ export class Login {
    * @param dependencies - Adapters and trusted configuration
    */
   constructor(dependencies: LoginDependencies) {
-    this.environment = dependencies.environment ?? defaultEnvironment
+    this.environment = dependencies.environment ?? processEnvironment
     this.config = resolveConfig(dependencies.config ?? {}, this.environment)
     this.credentialHosts = [...new Set([this.config.apiHost, this.config.gitHost].filter((host): host is string => host !== undefined))]
     this.fetch = dependencies.fetch

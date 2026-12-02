@@ -21,7 +21,9 @@ import type {
   LoginTimers,
 } from '../../src/login/index.js'
 
-import {DEFAULT_CREDENTIAL_SERVICE, readLoginState, writeLoginState} from '../../src/index.js'
+import {
+  credentialServiceForHost, DEFAULT_CREDENTIAL_SERVICE, readLoginState, resolveApiHost, resolveStoredAuth, writeLoginState,
+} from '../../src/index.js'
 import {Login, LoginCancelledError, LoginRequestError} from '../../src/login/index.js'
 
 /* eslint-disable camelcase, max-lines, mocha/max-top-level-suites, no-await-in-loop, unicorn/consistent-function-scoping */
@@ -510,6 +512,31 @@ describe('Login', function () {
         queueInteractive(fixture.fetch)
         await fixture.login.login({method: 'interactive'})
         expect(saveAuth.firstCall.args[2]).to.deep.equal(expected)
+      }
+    })
+
+    it('saves under the host and service that resolveApiHost and resolveStoredAuth use', async function () {
+      for (const [config, values] of [
+        [{}, {}],
+        [{}, {HEROKU_HOST: 'staging.herokudev.com'}],
+        [{}, {HEROKU_HOST: 'Api.Staging.HerokuDev.com'}],
+        [{}, {HEROKU_HOST: 'https://api.staging.herokudev.com:443'}],
+        [{}, {HEROKU_API_URL: 'https://api.staging.herokudev.com/'}],
+        [{apiUrl: 'https://custom.example.test:8443'}, {HEROKU_HOST: 'staging.herokudev.com'}],
+        [{apiHost: 'Custom.Example.test', apiUrl: 'https://custom.example.test'}, {}],
+      ] as const) {
+        const label = JSON.stringify({config, values})
+        const saveAuth = sinon.stub().resolves()
+        const fixture = loginFixture({config, environment: environment(values), storage: storage({saveAuth})})
+        queueInteractive(fixture.fetch)
+        await fixture.login.login({method: 'interactive'})
+
+        const host = resolveApiHost({...config, environment: environment(values)})
+        expect(saveAuth.firstCall.args[2][0], label).to.equal(host)
+        expect(saveAuth.firstCall.args[3], label).to.equal(credentialServiceForHost(host))
+        const getAuth = sinon.stub().resolves({account: 'user@example.com', token: 'token'})
+        await resolveStoredAuth({host, storage: storage({getAuth})})
+        expect(getAuth.firstCall.args.slice(1), label).to.deep.equal([host, saveAuth.firstCall.args[3]])
       }
     })
 

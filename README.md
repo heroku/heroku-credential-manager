@@ -48,18 +48,33 @@ await removeAuth('user@example.com', ['api.heroku.com'])
 
 ### Resolving the stored credential
 
-`resolveStoredAuth({host, dataDir?, service?, storage?})` finds the credential a consumer should use for an API host, with the same rule `Login` uses. With a `dataDir` and native storage selected, it reads the service's own login state (see below) and looks that account up in the native store. Otherwise it reads the host's `.netrc` entry. `service` defaults to `credentialServiceForHost(host)`.
+`resolveStoredAuth({host?, dataDir?, service?, storage?})` finds the credential a consumer should use for an API host, with the same rule `Login` uses. With a `dataDir` and native storage selected, it reads the service's own login state (see below) and looks that account up in the native store. Otherwise it reads the host's `.netrc` entry. `service` defaults to `credentialServiceForHost(host)`.
 
 ```typescript
 import {resolveStoredAuth} from '@heroku/heroku-credential-manager'
 
-const auth = await resolveStoredAuth({dataDir, host: 'api.heroku.com'})
+const auth = await resolveStoredAuth({dataDir})
 if (auth.found) useToken(auth.token)
+```
+
+`host` is the API host, as `Login` gets it in `config.apiHost`: `api.staging.herokudev.com`, not the bare `HEROKU_HOST` value `staging.herokudev.com`. Without `host`, it's `resolveApiHost()`, the host a `Login` with no endpoint configuration saves under. `resolveApiHost({apiHost?, apiUrl?, environment?})` applies `Login`'s rules:
+
+- An explicit `apiHost` is validated and lowercased.
+- Otherwise the host comes from `apiUrl`, or from `HEROKU_API_URL`, then `HEROKU_HOST`, then `api.heroku.com`.
+- A bare `HEROKU_HOST` gets an `api.` prefix.
+- A port written in a URL is kept, even `:443`.
+- Environment values must be Heroku or loopback hosts.
+
+A consumer that configures `Login` itself passes the same values to `resolveApiHost`, so lookups use the host and service `Login` saved under:
+
+```typescript
+const host = resolveApiHost({apiHost, apiUrl})
+const auth = await resolveStoredAuth({dataDir, host})
 ```
 
 A missing credential resolves `{found: false}`; any other error, such as an unavailable native store, is thrown. It doesn't read `HEROKU_API_KEY`, so check `resolveEnvAuth` first. Pass `storage` (an `AuthStorage`) to substitute the stores, for example in tests. `nativeStorageSelected()` reports whether native storage, and so login state, is in use.
 
-- `host` is lowercased but not validated. Validate it first, and send the token only to the API at that host.
+- An invalid `host` throws before any I/O. Send the token only to the API at that host.
 - Accounts are trimmed, and a blank one counts as none. `readLoginState` applies the same rule.
 - The token is a secret. Don't log or serialize the result.
 - `loginState` says whether login state was read, its `location`, and the account it held. An `account` of `undefined` means the state was missing or invalid. To tell those apart, for example before cleaning up stale state, check whether `location` exists.

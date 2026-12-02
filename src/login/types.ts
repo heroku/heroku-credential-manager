@@ -1,5 +1,5 @@
 import type {
-  AuthEntry, AuthStorage, LoginState, LoginStateLocation,
+  AuthEntry, AuthStorage, EnvironmentReader, LoginState, LoginStateLocation,
 } from '../lib/types.js'
 
 export type {LoginState, LoginStateLocation} from '../lib/types.js'
@@ -103,10 +103,7 @@ export interface LoginTimers {
 }
 
 /** Injectable environment-variable reader. */
-export interface LoginEnvironment {
-  /** Returns the value of an environment variable, if set. */
-  get(name: string): string | undefined
-}
+export type LoginEnvironment = EnvironmentReader
 
 /**
  * Credential and account-selection persistence used by login and logout. It extends `AuthStorage`, so `Login` finds

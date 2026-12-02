@@ -48,29 +48,16 @@ await removeAuth('user@example.com', ['api.heroku.com'])
 
 ### Resolving the stored credential
 
-`resolveStoredAuth({host?, dataDir?, service?, storage?})` finds the credential a consumer should use for an API host, with the same rule `Login` uses. With a `dataDir` and native storage selected, it reads the service's own login state (see below) and looks that account up in the native store. Otherwise it reads the host's `.netrc` entry. `service` defaults to `credentialServiceForHost(host)`.
+`resolveStoredAuth({host, dataDir?, service?, storage?})` finds the credential a consumer should use for an API host, with the same rule `Login` uses. With a `dataDir` and native storage selected, it reads the service's own login state (see below) and looks that account up in the native store. Otherwise it reads the host's `.netrc` entry. `service` defaults to `credentialServiceForHost(host)`.
 
 ```typescript
 import {resolveStoredAuth} from '@heroku/heroku-credential-manager'
 
-const auth = await resolveStoredAuth({dataDir})
+const auth = await resolveStoredAuth({dataDir, host: new URL(apiUrl).host})
 if (auth.found) useToken(auth.token)
 ```
 
-`host` is the API host, as `Login` gets it in `config.apiHost`: `api.staging.herokudev.com`, not the bare `HEROKU_HOST` value `staging.herokudev.com`. Without `host`, it's `resolveApiHost()`, the host a `Login` with no endpoint configuration saves under. `resolveApiHost({apiHost?, apiUrl?, environment?})` applies `Login`'s rules:
-
-- An explicit `apiHost` is validated and lowercased.
-- Otherwise the host comes from `apiUrl`, or from `HEROKU_API_URL`, then `HEROKU_HOST`, then `api.heroku.com`.
-- A bare `HEROKU_HOST` gets an `api.` prefix.
-- A port written in a URL is kept, even `:443`.
-- Environment values must be Heroku or loopback hosts.
-
-A consumer that configures `Login` itself passes the same values to `resolveApiHost`, so lookups use the host and service `Login` saved under:
-
-```typescript
-const host = resolveApiHost({apiHost, apiUrl})
-const auth = await resolveStoredAuth({dataDir, host})
-```
+`host` is required. It's the host of the `config.apiUrl` you pass to `Login`, such as `api.staging.herokudev.com`, not the bare `HEROKU_HOST` value `staging.herokudev.com`. `Login`, `resolveStoredAuth`, and `credentialServiceForHost` all lowercase the host and drop a `:443` port, so `new URL(apiUrl).host` finds the host and service `Login` saved under.
 
 A missing credential resolves `{found: false}`; any other error, such as an unavailable native store, is thrown. It doesn't read `HEROKU_API_KEY`, so check `resolveEnvAuth` first. Pass `storage` (an `AuthStorage`) to substitute the stores, for example in tests. `nativeStorageSelected()` reports whether native storage, and so login state, is in use.
 
@@ -107,7 +94,7 @@ Top-level `removeAuth` uses a supplied account to guard `.netrc` entries by logi
 
 ### Injected login consumers
 
-Login is intentionally available only from the `/login` subpath. Consumers provide semantic prompts and a narrow Heroku API client factory, and may inject a Fetch-compatible function, browser opening, output/progress, timers, environment/config, and storage behavior. This keeps command frameworks, `@heroku/heroku-fetch`, and browser packages outside the credential manager:
+Login is intentionally available only from the `/login` subpath. Consumers provide semantic prompts and a narrow Heroku API client factory, pass the trusted endpoint `config` (`apiUrl` is required), and may inject a Fetch-compatible function, browser opening, output/progress, timers, environment, and storage behavior. This keeps command frameworks, `@heroku/heroku-fetch`, and browser packages outside the credential manager:
 
 ```typescript
 import {
@@ -131,6 +118,7 @@ const apiClientForToken: LoginDependencies['apiClientForToken'] = token => {
 const login = new Login({
   apiClientForToken,
   browser: {open: async url => launchBrowser(url)},
+  config: {apiUrl, gitHost},
   fetch: fetchImplementation,
   prompt: {
     accessToken: () => promptSecret('Access token'),
@@ -150,9 +138,17 @@ await login.logout(auth)
 
 `login()` supports `browser`, `interactive`, and `sso`, returns a persisted `{account, token}`, never revokes an existing session during re-login, and rejects cancellation with `LoginCancelledError` (`exitCode` is `130` for Ctrl-C and `0` for `q`). Browser and SSO flows always emit a manual URL; failure to open a browser does not invalidate that flow. The default storage adapter uses this package's native/`.netrc` APIs. `logout(entry)` requires the returned credential entry and always attempts local API/Git credential cleanup, including when remote revocation fails. With a configured `dataDir` it also attempts to delete the login state for its own credential service, and leaves every other service's state alone. Backing-store failures can prevent guaranteed removal.
 
-Environment-derived `HEROKU_HOST` and `HEROKU_API_URL` values are restricted to Heroku domains and exact loopback hosts. Consumers that intentionally target a private or custom HTTPS deployment must provide `config.apiUrl` explicitly; callers are responsible for treating endpoint configuration as trusted. Base `apiUrl` and `loginHost` values must not contain a query or fragment, while `ssoUrl` is a complete URL and may contain both. `HEROKU_API_URL` must be an origin, with no path. For an explicit custom `apiUrl` or `HEROKU_API_URL`, omitting `gitHost` avoids writing the API credential for any Git host; set a trusted `gitHost` explicitly to opt in. The canonical `api.heroku.com` endpoint uses the existing `heroku-cli` native credential service. Other API hosts derive an isolated `heroku-cli@<normalized-api-host>` service, including an explicit port, so custom native credentials do not collide with production. `config.credentialService` can override that namespace with a nonempty, NUL-free, well-formed Unicode value. Each credential service has its own account-selection state: `heroku-cli` uses `<dataDir>/login.json`, and every other service uses `<dataDir>/login-state/<service>.json`. The file name is the service with every byte other than lowercase letters, digits, `.`, and `-` percent-encoded (uppercase hex), so `heroku-cli@api.example.test:8443` becomes `heroku-cli%40api.example.test%3A8443.json`. Names Windows reserves for devices get their first byte escaped, and a name over 200 characters keeps a readable prefix followed by `~` and the SHA-256 of the service. `readLoginState`, `writeLoginState`, `deleteLoginState`, and `loginStatePath` take a `LoginStateLocation` (`{dataDir, service}`, both required); pass `DEFAULT_CREDENTIAL_SERVICE` or `credentialServiceForHost(apiHost)` as the service. They throw `TypeError` for an invalid service. Use `loginStatePath` rather than building the path yourself. Built-in fetch-based requests reject all redirects and identify themselves with a package-specific User-Agent. CLI adapters must preserve the CLI's existing host allowlist and warning/fallback behavior.
+`config.apiUrl` is required. This package doesn't read the Platform API or Git host variables (`HEROKU_HOST`, `HEROKU_API_URL`, `HEROKU_PLATFORM_HOST`, `HEROKU_GIT_HOST`): pass the API URL your Platform API client uses, and the Git host if you want one. Credentials are saved under the host of `apiUrl`, lowercased and without a `:443` port, so `https://api.heroku.com:443` saves under `api.heroku.com`. Callers are responsible for treating endpoint configuration as trusted. Base `apiUrl` and `loginHost` values must not contain a query or fragment, while `ssoUrl` is a complete URL and may contain both. `gitHost` has no default: omitting it avoids writing the API credential for any Git host; set a trusted `gitHost` explicitly to opt in. The canonical `api.heroku.com` endpoint uses the existing `heroku-cli` native credential service. Other API hosts derive an isolated `heroku-cli@<normalized-api-host>` service, including a port other than `:443`, so custom native credentials do not collide with production. `config.credentialService` can override that namespace with a nonempty, NUL-free, well-formed Unicode value. Each credential service has its own account-selection state: `heroku-cli` uses `<dataDir>/login.json`, and every other service uses `<dataDir>/login-state/<service>.json`. The file name is the service with every byte other than lowercase letters, digits, `.`, and `-` percent-encoded (uppercase hex), so `heroku-cli@api.example.test:8443` becomes `heroku-cli%40api.example.test%3A8443.json`. Names Windows reserves for devices get their first byte escaped, and a name over 200 characters keeps a readable prefix followed by `~` and the SHA-256 of the service. `readLoginState`, `writeLoginState`, `deleteLoginState`, and `loginStatePath` take a `LoginStateLocation` (`{dataDir, service}`, both required); pass `DEFAULT_CREDENTIAL_SERVICE` or `credentialServiceForHost(apiHost)` as the service. They throw `TypeError` for an invalid service. Use `loginStatePath` rather than building the path yourself. Built-in fetch-based requests reject all redirects and identify themselves with a package-specific User-Agent. This package doesn't check hosts against a Heroku-domain allowlist: in the CLI, `@heroku/heroku-fetch` applies it when it resolves `apiUrl` from the environment.
 
 `config.timeoutMs` limits login acquisition (10 minutes by default), but does not cancel credential persistence after credentials have been acquired. For logout, the same timeout is the remote-revocation deadline: it aborts remote requests, while already-started local credential and login-state cleanup is awaited because those operations are not cancellable. Logout therefore has no overall time bound and remains pending indefinitely if local cleanup never settles. Cleanup passes the logged-out token as `expectedToken` as defense in depth, but this conditional check does not guarantee cross-process race safety. `config.requestTimeoutMs` separately limits each HTTP request. In forced-netrc mode (`HEROKU_NETRC_WRITE=true`), login credentials persist only to `.netrc`, interactive login prefills the account from the API host's `.netrc` entry, and login does not read or write native login state even when a native credential backend is installed. Logout and top-level `removeAuth` may still attempt OS-native cleanup so credentials left by an earlier storage mode do not remain stale.
+
+## Migrating from 0.3
+
+- `Login` requires `config.apiUrl`. Pass the URL your Platform API client uses, for example heroku-fetch's `resolveServiceBaseUrl('platform')`. The package no longer reads `HEROKU_HOST`, `HEROKU_API_URL`, or `HEROKU_GIT_HOST`.
+- `config.apiHost` is removed. Credentials are saved under the host of `apiUrl`.
+- `config.gitHost` has no default. Pass it, for example `git.heroku.com`, to keep saving the API token for Git. Without it, logout doesn't remove an earlier Git entry either.
+- `resolveStoredAuth` requires `host`, and `resolveApiHost` is removed. Pass `new URL(apiUrl).host`.
+- Hosts are lowercased and lose a `:443` port everywhere, including `credentialServiceForHost`, which now throws for a value that isn't a host. A credential an earlier version saved under a `:443` host, such as `api.heroku.com:443` in `.netrc` or the `heroku-cli@api.heroku.com:443` native service, is no longer found or removed. Log in again, then delete the old entry.
 
 ## Development
 

@@ -11,6 +11,7 @@ import type {
   HerokuApiRequestOptions,
   HerokuApiResponse,
   LoginBrowser,
+  LoginConfig,
   LoginDependencies,
   LoginEnvironment,
   LoginOutput,
@@ -22,7 +23,7 @@ import type {
 } from '../../src/login/index.js'
 
 import {
-  credentialServiceForHost, DEFAULT_CREDENTIAL_SERVICE, readLoginState, resolveApiHost, resolveStoredAuth, writeLoginState,
+  credentialServiceForHost, DEFAULT_CREDENTIAL_SERVICE, readLoginState, resolveStoredAuth, writeLoginState,
 } from '../../src/index.js'
 import {Login, LoginCancelledError, LoginRequestError} from '../../src/login/index.js'
 
@@ -171,7 +172,6 @@ function loginFixture(overrides: LoginFixtureOverrides = {}) {
   const timers = overrides.timers ?? fakeTimers()
   const login = new Login({
     config: {
-      apiHost: 'api.heroku.test',
       apiUrl: 'https://api.heroku.test',
       credentialService: 'heroku-cli',
       dataDir: '/fixture/data',
@@ -347,7 +347,10 @@ describe('Login', function () {
     it('uses the canonical native credential service for the default API', async function () {
       const getAuth = sinon.stub().resolves({account: 'previous@example.com', token: 'old-token'})
       const saveAuth = sinon.stub().resolves()
-      const fixture = loginFixture({config: {}, storage: storage({getAuth, saveAuth})})
+      const fixture = loginFixture({
+        config: {apiUrl: 'https://api.heroku.com', gitHost: 'git.heroku.com'},
+        storage: storage({getAuth, saveAuth}),
+      })
       queueInteractive(fixture.fetch)
       await fixture.login.login({method: 'interactive'})
       expect(getAuth.calledOnceWith(undefined, 'api.heroku.com', 'heroku-cli')).to.be.true
@@ -470,94 +473,62 @@ describe('Login', function () {
 
     it('rejects invalid explicit credential services before login', function () {
       for (const credentialService of ['', '\0', 'service\0name', 'service\uD800']) {
-        expect(() => loginFixture({config: {credentialService}})).to.throw('credentialService')
+        expect(() => loginFixture({config: {apiUrl: 'https://api.heroku.com', credentialService}})).to.throw('credentialService')
       }
     })
 
-    it('preserves default, HEROKU_HOST, explicit Git, and HEROKU_GIT_HOST credential routing', async function () {
-      const saveDefault = sinon.stub().resolves()
-      const defaultFixture = loginFixture({config: {}, storage: storage({saveAuth: saveDefault})})
-      queueInteractive(defaultFixture.fetch)
-      await defaultFixture.login.login({method: 'interactive'})
-      expect(defaultFixture.fetch.requests[0].url).to.equal('https://api.heroku.com/oauth/authorizations')
-      expect(saveDefault.firstCall.args[2]).to.deep.equal(['api.heroku.com', 'git.heroku.com'])
-
-      const saveFromHost = sinon.stub().resolves()
-      const second = loginFixture({
-        config: {},
-        environment: environment({HEROKU_HOST: 'staging.heroku.com'}),
-        storage: storage({saveAuth: saveFromHost}),
-      })
-      queueInteractive(second.fetch)
-      await second.login.login({method: 'interactive'})
-      expect(saveFromHost.firstCall.args[2]).to.deep.equal(['api.staging.heroku.com', 'git.staging.heroku.com'])
-
-      const saveFromUrlHost = sinon.stub().resolves()
-      const third = loginFixture({
-        config: {},
-        environment: environment({HEROKU_HOST: 'https://api.staging.heroku.com'}),
-        storage: storage({saveAuth: saveFromUrlHost}),
-      })
-      queueInteractive(third.fetch)
-      await third.login.login({method: 'interactive'})
-      expect(saveFromUrlHost.firstCall.args[2]).to.deep.equal(['api.staging.heroku.com'])
-
-      for (const [config, values, expected] of [
-        [{apiUrl: 'https://custom-api.example.test', gitHost: 'git.custom.test'}, {}, ['custom-api.example.test', 'git.custom.test']],
-        [{apiUrl: 'https://custom-api.example.test'}, {HEROKU_GIT_HOST: 'git.environment.test'}, ['custom-api.example.test', 'git.environment.test']],
-        [{apiHost: 'same.heroku.test', apiUrl: 'https://same.heroku.test', gitHost: 'same.heroku.test'}, {}, ['same.heroku.test']],
-      ] as const) {
-        const saveAuth = sinon.stub().resolves()
-        const fixture = loginFixture({config, environment: environment(values), storage: storage({saveAuth})})
-        queueInteractive(fixture.fetch)
-        await fixture.login.login({method: 'interactive'})
-        expect(saveAuth.firstCall.args[2]).to.deep.equal(expected)
+    it('requires an API URL', function () {
+      for (const config of [undefined, {}, {gitHost: 'git.heroku.com'}]) {
+        expect(() => new Login({apiClientForToken: () => new FakeApiClient(), config: config as unknown as LoginConfig}), JSON.stringify(config))
+          .to.throw('apiUrl must be an absolute HTTPS URL')
       }
     })
 
-    it('saves under the host and service that resolveApiHost and resolveStoredAuth use', async function () {
-      for (const [config, values] of [
-        [{}, {}],
-        [{}, {HEROKU_HOST: 'staging.herokudev.com'}],
-        [{}, {HEROKU_HOST: 'Api.Staging.HerokuDev.com'}],
-        [{}, {HEROKU_HOST: 'https://api.staging.herokudev.com:443'}],
-        [{}, {HEROKU_API_URL: 'https://api.staging.herokudev.com/'}],
-        [{apiUrl: 'https://custom.example.test:8443'}, {HEROKU_HOST: 'staging.herokudev.com'}],
-        [{apiHost: 'Custom.Example.test', apiUrl: 'https://custom.example.test'}, {}],
+    it('saves the credential under the API host and an explicit Git host only', async function () {
+      for (const [config, expected] of [
+        [{apiUrl: 'https://api.heroku.com'}, ['api.heroku.com']],
+        [{apiUrl: 'https://api.heroku.com', gitHost: 'git.heroku.com'}, ['api.heroku.com', 'git.heroku.com']],
+        [{apiUrl: 'https://custom-api.example.test', gitHost: 'git.custom.test'}, ['custom-api.example.test', 'git.custom.test']],
+        [{apiUrl: 'https://same.heroku.test', gitHost: 'same.heroku.test'}, ['same.heroku.test']],
       ] as const) {
-        const label = JSON.stringify({config, values})
         const saveAuth = sinon.stub().resolves()
-        const fixture = loginFixture({config, environment: environment(values), storage: storage({saveAuth})})
+        const fixture = loginFixture({config, storage: storage({saveAuth})})
+        queueInteractive(fixture.fetch)
+        await fixture.login.login({method: 'interactive'})
+        expect(fixture.fetch.requests[0].url, JSON.stringify(config)).to.equal(`${config.apiUrl}/oauth/authorizations`)
+        expect(saveAuth.firstCall.args[2], JSON.stringify(config)).to.deep.equal(expected)
+      }
+    })
+
+    it('saves under the host and service that resolveStoredAuth and credentialServiceForHost give for the URL host', async function () {
+      // [apiUrl, lookup host as a caller might write it, host saved under, service saved under]
+      for (const [apiUrl, lookupHost, host, service] of [
+        ['https://api.heroku.com', 'api.heroku.com', 'api.heroku.com', 'heroku-cli'],
+        ['https://api.heroku.com:443', 'API.Heroku.com:443', 'api.heroku.com', 'heroku-cli'],
+        ['https://API.Staging.HerokuDev.com/', 'API.Staging.HerokuDev.com', 'api.staging.herokudev.com', 'heroku-cli@api.staging.herokudev.com'],
+        ['https://api.staging.herokudev.com:443', 'api.staging.herokudev.com:443', 'api.staging.herokudev.com', 'heroku-cli@api.staging.herokudev.com'],
+        ['https://custom.example.test:8443', 'custom.example.test:8443', 'custom.example.test:8443', 'heroku-cli@custom.example.test:8443'],
+        // URL keeps :443 for http, so `new URL(apiUrl).host` is `localhost:443` here.
+        ['http://localhost:443', 'localhost:443', 'localhost', 'heroku-cli@localhost'],
+      ] as const) {
+        const saveAuth = sinon.stub().resolves()
+        const fixture = loginFixture({config: {apiUrl}, storage: storage({saveAuth})})
         queueInteractive(fixture.fetch)
         await fixture.login.login({method: 'interactive'})
 
-        const host = resolveApiHost({...config, environment: environment(values)})
-        expect(saveAuth.firstCall.args[2][0], label).to.equal(host)
-        expect(saveAuth.firstCall.args[3], label).to.equal(credentialServiceForHost(host))
+        expect(saveAuth.firstCall.args.slice(2), apiUrl).to.deep.equal([[host], service])
         const getAuth = sinon.stub().resolves({account: 'user@example.com', token: 'token'})
-        await resolveStoredAuth({host, storage: storage({getAuth})})
-        expect(getAuth.firstCall.args.slice(1), label).to.deep.equal([host, saveAuth.firstCall.args[3]])
+        await resolveStoredAuth({host: lookupHost, storage: storage({getAuth})})
+        expect(getAuth.firstCall.args.slice(1), apiUrl).to.deep.equal([host, service])
+        expect(credentialServiceForHost(lookupHost), apiUrl).to.equal(service)
       }
-    })
-
-    it('routes login through HEROKU_API_URL without adding a production Git credential host', async function () {
-      const saveAuth = sinon.stub().resolves()
-      const fixture = loginFixture({
-        config: {},
-        environment: environment({HEROKU_API_URL: 'https://api.staging.heroku.com/'}),
-        storage: storage({saveAuth}),
-      })
-      queueInteractive(fixture.fetch)
-      await fixture.login.login({method: 'interactive'})
-      expect(fixture.fetch.requests[0].url).to.equal('https://api.staging.heroku.com/oauth/authorizations')
-      expect(saveAuth.firstCall.args[2]).to.deep.equal(['api.staging.heroku.com'])
     })
 
     it('routes browser login through HEROKU_LOGIN_HOST', async function () {
       const open = sinon.stub().resolves()
       const fixture = loginFixture({
         browser: {open},
-        config: {},
+        config: {apiUrl: 'https://api.heroku.com'},
         environment: environment({HEROKU_LOGIN_HOST: 'https://cli-auth.staging.heroku.com/login/'}),
       })
       fixture.fetch.responses.push(
@@ -570,33 +541,26 @@ describe('Login', function () {
       expect(open.calledOnceWith('https://cli-auth.staging.heroku.com/browser/abc')).to.be.true
     })
 
-    it('preserves custom API ports for login HTTP and credential storage', async function () {
-      for (const apiUrl of ['https://custom-api.example.test:8443', 'https://custom-api.example.test:443', 'http://localhost:4567', 'http://[::1]:4567']) {
+    it('keeps non-default API ports for login HTTP and credential storage, and drops :443', async function () {
+      for (const [apiUrl, requestUrl, host] of [
+        ['https://custom-api.example.test:8443', 'https://custom-api.example.test:8443', 'custom-api.example.test:8443'],
+        ['https://custom-api.example.test:443', 'https://custom-api.example.test', 'custom-api.example.test'],
+        ['http://localhost:4567', 'http://localhost:4567', 'localhost:4567'],
+        ['http://[::1]:4567', 'http://[::1]:4567', '[::1]:4567'],
+      ]) {
         const saveAuth = sinon.stub().resolves()
         const fixture = loginFixture({config: {apiUrl}, storage: storage({saveAuth})})
         queueInteractive(fixture.fetch)
         await fixture.login.login({method: 'interactive'})
-        expect(fixture.fetch.requests[0].url).to.equal(`${new URL(apiUrl).href.replace(/\/$/, '')}/oauth/authorizations`)
-        const explicitPort = apiUrl.match(/:(\d+)$/)?.[1]
-        const expectedHost = `${new URL(apiUrl).hostname}${explicitPort ? `:${explicitPort}` : ''}`
-        expect(saveAuth.firstCall.args[2][0]).to.equal(expectedHost)
+        expect(fixture.fetch.requests[0].url, apiUrl).to.equal(`${requestUrl}/oauth/authorizations`)
+        expect(saveAuth.firstCall.args[2][0], apiUrl).to.equal(host)
       }
     })
 
-    it('accepts explicit host ports including bracketed IPv6', async function () {
-      for (const apiHost of ['custom-api.example.test:8443', 'custom-api.example.test:443', '[::1]:4567']) {
-        const saveAuth = sinon.stub().resolves()
-        const fixture = loginFixture({config: {apiHost}, storage: storage({saveAuth})})
-        queueInteractive(fixture.fetch)
-        await fixture.login.login({method: 'interactive'})
-        expect(saveAuth.firstCall.args[2][0]).to.equal(apiHost)
-      }
-    })
-
-    it('normalizes an explicit API host in the derived credential service', async function () {
+    it('normalizes the API URL host in the derived credential service', async function () {
       const saveAuth = sinon.stub().resolves()
       const fixture = loginFixture({
-        config: {apiHost: 'CUSTOM-API.EXAMPLE.TEST:8443'},
+        config: {apiUrl: 'https://CUSTOM-API.EXAMPLE.TEST:8443'},
         storage: storage({saveAuth}),
       })
       queueInteractive(fixture.fetch)
@@ -604,22 +568,9 @@ describe('Login', function () {
       expect(saveAuth.calledOnceWith(
         'jöhn@example.com',
         'new-token',
-        ['custom-api.example.test:8443', 'git.heroku.com'],
+        ['custom-api.example.test:8443'],
         'heroku-cli@custom-api.example.test:8443',
       )).to.be.true
-    })
-
-    it('preserves a URL-form HEROKU_HOST port for login HTTP and API credential storage', async function () {
-      const saveAuth = sinon.stub().resolves()
-      const fixture = loginFixture({
-        config: {},
-        environment: environment({HEROKU_HOST: 'https://api.staging.heroku.com:8443'}),
-        storage: storage({saveAuth}),
-      })
-      queueInteractive(fixture.fetch)
-      await fixture.login.login({method: 'interactive'})
-      expect(fixture.fetch.requests[0].url).to.equal('https://api.staging.heroku.com:8443/oauth/authorizations')
-      expect(saveAuth.firstCall.args[2]).to.deep.equal(['api.staging.heroku.com:8443'])
     })
 
     it('accepts HTTPS and loopback HTTP endpoints', async function () {
@@ -633,11 +584,10 @@ describe('Login', function () {
 
     it('rejects unsafe URL and hostname destinations before sending or persisting credentials', async function () {
       const unsafeConfigs = [
-        {apiHost: 'https://api.heroku.test'},
-        {apiHost: 'api.heroku.test:invalid'},
-        {apiHost: 'api.heroku.test:65536'},
-        {apiHost: 'api.heroku.test/path'},
-        {apiHost: '::1:4567'},
+        {gitHost: 'https://git.heroku.test'},
+        {gitHost: 'git.heroku.test:invalid'},
+        {gitHost: 'git.heroku.test:65536'},
+        {gitHost: '::1:4567'},
         {apiUrl: 'http://attacker.test'},
         {apiUrl: 'https://user:password@api.heroku.test'},
         {apiUrl: 'https://api.heroku.test/path?secret=value'},
@@ -653,31 +603,18 @@ describe('Login', function () {
         {loginHost: 'https://login.heroku.test/path#'},
         {ssoUrl: 'data:text/html,unsafe'},
       ]
-      for (const config of unsafeConfigs) {
+      for (const unsafe of unsafeConfigs) {
+        const config = {apiUrl: 'https://api.heroku.test', ...unsafe}
         const fetch = new FakeFetch()
         const saveAuth = sinon.stub().resolves()
-        expect(() => loginFixture({config, fetch: fetch.fetch, storage: storage({saveAuth})})).to.throw()
+        expect(() => loginFixture({config, fetch: fetch.fetch, storage: storage({saveAuth})}), JSON.stringify(unsafe)).to.throw()
         expect(fetch.requests).to.deep.equal([])
         expect(saveAuth.notCalled).to.be.true
       }
     })
 
-    it('rejects unsafe endpoint environment values before sending credentials', function () {
+    it('rejects unsafe login endpoint environment values before sending credentials', function () {
       for (const values of [
-        {HEROKU_API_URL: 'http://attacker.test'},
-        {HEROKU_API_URL: 'https://attacker.test'},
-        {HEROKU_API_URL: 'https://api.heroku.com/path?secret=value'},
-        {HEROKU_API_URL: 'https://api.heroku.com/path?'},
-        {HEROKU_API_URL: 'https://api.heroku.com/path#fragment'},
-        {HEROKU_API_URL: 'https://api.heroku.com/path#'},
-        {HEROKU_API_URL: 'https://api.heroku.com/v3'},
-        {HEROKU_API_URL: 'https://api.heroku.com/v3/'},
-        {HEROKU_GIT_HOST: 'git.heroku.test/path'},
-        {HEROKU_HOST: 'api.heroku.test/path'},
-        {HEROKU_HOST: 'attacker.test'},
-        {HEROKU_HOST: 'https://api.heroku.com.attacker.test'},
-        {HEROKU_HOST: 'https://localhost.attacker.test'},
-        {HEROKU_HOST: 'https://api.heroku.com/path'},
         {HEROKU_LOGIN_HOST: 'ftp://login.heroku.test'},
         {HEROKU_LOGIN_HOST: 'https://cli-auth.heroku.com/path?secret=value'},
         {HEROKU_LOGIN_HOST: 'https://cli-auth.heroku.com/path?'},
@@ -688,7 +625,7 @@ describe('Login', function () {
         const fetch = new FakeFetch()
         const saveAuth = sinon.stub().resolves()
         expect(() => loginFixture({
-          config: {},
+          config: {apiUrl: 'https://api.heroku.com'},
           environment: environment(values),
           fetch: fetch.fetch,
           storage: storage({saveAuth}),
@@ -700,41 +637,27 @@ describe('Login', function () {
 
     it('allows an SSO URL containing a query and fragment', async function () {
       const open = sinon.stub().resolves()
-      const fixture = loginFixture({browser: {open}, config: {ssoUrl: 'https://sso.example.test/login?source=cli#continue'}})
+      const fixture = loginFixture({browser: {open}, config: {apiUrl: 'https://api.heroku.com', ssoUrl: 'https://sso.example.test/login?source=cli#continue'}})
       fixture.api.responses.push(response({email: 'sso@example.com'}))
       await fixture.login.login({method: 'sso'})
       expect(open.calledOnceWith('https://sso.example.test/login?source=cli#continue')).to.be.true
     })
 
-    it('allows official Heroku domains and exact loopback HEROKU_HOST values', async function () {
-      for (const host of [
-        'staging.heroku.com',
-        'API.STAGING.HEROKU.COM',
-        'api.staging.herokai.com',
-        'staging.herokuspace.com',
-        'https://api.staging.herokudev.com:8443',
-        'http://localhost:3000',
-        'http://127.0.0.1:3000',
-        'http://[::1]:3000',
-      ]) {
-        const fixture = loginFixture({config: {}, environment: environment({HEROKU_HOST: host})})
-        queueInteractive(fixture.fetch)
-        await fixture.login.login({method: 'interactive'})
-      }
-    })
-
-    it('lets explicit API configuration override disallowed ambient API destinations', async function () {
+    it('ignores HEROKU_HOST, HEROKU_API_URL, and HEROKU_GIT_HOST', async function () {
       for (const values of [
-        {HEROKU_API_URL: 'https://attacker.test'},
-        {HEROKU_HOST: 'attacker.test'},
+        {HEROKU_API_URL: 'https://api.staging.heroku.com', HEROKU_GIT_HOST: 'git.staging.heroku.com', HEROKU_HOST: 'staging.heroku.com'},
+        {HEROKU_API_URL: 'https://attacker.test', HEROKU_GIT_HOST: 'git.heroku.test/path', HEROKU_HOST: 'attacker.test'},
       ]) {
+        const saveAuth = sinon.stub().resolves()
         const fixture = loginFixture({
           config: {apiUrl: 'https://private.example.test'},
           environment: environment(values),
+          storage: storage({saveAuth}),
         })
         queueInteractive(fixture.fetch)
         await fixture.login.login({method: 'interactive'})
         expect(fixture.fetch.requests[0].url).to.equal('https://private.example.test/oauth/authorizations')
+        expect(saveAuth.firstCall.args[2]).to.deep.equal(['private.example.test'])
       }
     })
   })
@@ -829,7 +752,7 @@ describe('Login', function () {
 
     it('applies the configured request timeout to the OAuth POST and 2FA retry through the fetch helper', async function () {
       const requestTimeoutMs = 4321
-      const fixture = loginFixture({config: {requestTimeoutMs}})
+      const fixture = loginFixture({config: {apiUrl: 'https://api.heroku.com', requestTimeoutMs}})
       fixture.fetch.responses.push(
         response({id: 'two_factor', message: 'code required'}, 401),
         response({access_token: {token: '2fa-token'}, user: {email: 'jöhn@example.com'}}),
@@ -980,7 +903,7 @@ describe('Login', function () {
 
     it('applies the configured request timeout to browser setup and polling through the fetch helpers', async function () {
       const requestTimeoutMs = 5432
-      const fixture = loginFixture({config: {requestTimeoutMs}})
+      const fixture = loginFixture({config: {apiUrl: 'https://api.heroku.com', requestTimeoutMs}})
       queueBrowser(fixture.fetch)
       fixture.api.responses.push(response({email: 'browser@example.com'}))
 
@@ -1168,7 +1091,7 @@ describe('Login', function () {
       const {api, fetch, login, output: loginOutput} = loginFixture({
         browser: {open},
         config: {
-          apiHost: 'api.heroku.test', apiUrl: 'https://api.heroku.test', gitHost: 'git.heroku.test', ssoUrl: 'https://configured.sso/login',
+          apiUrl: 'https://api.heroku.test', gitHost: 'git.heroku.test', ssoUrl: 'https://configured.sso/login',
         },
         prompt: prompt({organization}),
       })
@@ -1357,7 +1280,7 @@ describe('Login', function () {
         })
       }
 
-      const operation = loginFixture({config: {requestTimeoutMs: 321}, fetch, timers}).login.login({method: 'browser'})
+      const operation = loginFixture({config: {apiUrl: 'https://api.heroku.com', requestTimeoutMs: 321}, fetch, timers}).login.login({method: 'browser'})
       while (fetches.length < 2) await Promise.resolve()
       expect(fetches.map(request => request.url)).to.deep.equal([
         'https://cli-auth.heroku.com/auth',
@@ -1542,7 +1465,7 @@ describe('Login logout', function () {
       })
     }
 
-    const fixture = loginFixture({apiClientForToken: () => api, config: {requestTimeoutMs: 654}, timers})
+    const fixture = loginFixture({apiClientForToken: () => api, config: {apiUrl: 'https://api.heroku.com', requestTimeoutMs: 654}, timers})
     const operation = fixture.login.logout(entry)
     await Promise.resolve()
     expect(requests).to.have.length(2)
@@ -1939,15 +1862,19 @@ describe('Login logout', function () {
     expect(fixture.api.requests.filter(request => request.path.includes('/oauth/authorizations/') && request.method === 'DELETE')).to.deep.equal([])
   })
 
-  it('preserves custom API ports without adding a production Git cleanup host', async function () {
-    for (const apiUrl of ['https://custom-api.example.test:8443', 'https://custom-api.example.test:443', 'http://localhost:4567', 'http://[::1]:4567']) {
+  it('removes from the saved API host without adding a production Git cleanup host', async function () {
+    for (const [apiUrl, host] of [
+      ['https://custom-api.example.test:8443', 'custom-api.example.test:8443'],
+      ['https://custom-api.example.test:443', 'custom-api.example.test'],
+      ['http://localhost:4567', 'localhost:4567'],
+      ['http://localhost:443', 'localhost'],
+      ['http://[::1]:4567', '[::1]:4567'],
+    ]) {
       const removeAuth = sinon.stub().resolves()
       const fixture = loginFixture({config: {apiUrl}, storage: storage({removeAuth})})
       fixture.api.responses.push(response({}), response([], 401))
       await fixture.login.logout(entry)
-      const explicitPort = apiUrl.match(/:(\d+)$/)?.[1]
-      const expectedHost = `${new URL(apiUrl).hostname}${explicitPort ? `:${explicitPort}` : ''}`
-      expect(removeAuth.calledOnceWith(entry.account, [expectedHost])).to.be.true
+      expect(removeAuth.firstCall.args.slice(0, 2), apiUrl).to.deep.equal([entry.account, [host]])
     }
   })
 
@@ -1955,7 +1882,7 @@ describe('Login logout', function () {
     const saveAuth = sinon.stub().resolves()
     const removeAuth = sinon.stub().resolves()
     const fixture = loginFixture({
-      config: {apiHost: 'same.heroku.test', apiUrl: 'https://same.heroku.test', gitHost: 'same.heroku.test'},
+      config: {apiUrl: 'https://same.heroku.test', gitHost: 'same.heroku.test'},
       storage: storage({removeAuth, saveAuth}),
     })
     queueInteractive(fixture.fetch, entry.account, entry.token)

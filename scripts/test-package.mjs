@@ -236,7 +236,7 @@ void timers
 
   fs.writeFileSync(path.join(consumerDirectory, 'type-imports.ts'), `
 import type {AuthEntry, KeychainAuthEntry, NetrcAuthEntry, StorageConfig} from '${packageName}'
-import {getAuth, NativeCredentialNotFoundError, removeAuth, saveAuth} from '${packageName}'
+import {getAuth, NativeCredentialNotFoundError, removeAuth, resolveStoredAuth, saveAuth} from '${packageName}'
 import type {
   FetchLike,
   HerokuApiClientLike,
@@ -276,13 +276,19 @@ const method: LoginMethod = 'browser'
 const options: LoginOptions = {method}
 const result: LoginResult = auth
 const config: LoginConfig = {apiUrl: 'https://api.heroku.com', credentialService: 'package-fixture-service'}
+// @ts-expect-error apiUrl is required
+const missingApiUrl: LoginConfig = {credentialService: 'package-fixture-service'}
+// @ts-expect-error apiHost was removed: credentials are saved under the host of apiUrl
+const removedApiHost: LoginConfig = {apiHost: 'api.heroku.com', apiUrl: 'https://api.heroku.com'}
+// @ts-expect-error resolveStoredAuth requires the API host
+void resolveStoredAuth({})
 const selection: LoginPromptSelection = {cancelled: 'quit'}
 const fetchLike: FetchLike = fetch
 const apiClient: HerokuApiClientLike = {
   async delete<T>() { return {body: undefined as T, headers: {}, status: 204} },
   async get<T>() { return {body: undefined as T, headers: {}, status: 200} },
 }
-const dependencies: LoginDependencies = {apiClientForToken: () => apiClient, fetch: fetchLike}
+const dependencies: LoginDependencies = {apiClientForToken: () => apiClient, config, fetch: fetchLike}
 const prompt: LoginPrompt = {
   async accessToken() { return 'token' },
   async email() { return 'package-fixture@example.com' },
@@ -316,7 +322,7 @@ const cancelled = new LoginCancelledError('quit')
 const requestError = new LoginRequestError(401, {id: 'unauthorized'})
 
 void [apiClient, auth, browser, cancelled, config, dependencies, environment, fetchLike, getAuth, keychain, login, loginStorage, method,
-  NativeCredentialNotFoundError, netrc, options, output, progress, prompt, removeAuth, requestError, result,
+  missingApiUrl, NativeCredentialNotFoundError, netrc, removedApiHost, options, output, progress, prompt, removeAuth, requestError, result,
   saveAuth, selection, storage, timers]
 `)
   fs.writeFileSync(path.join(consumerDirectory, 'tsconfig.json'), JSON.stringify({
@@ -353,6 +359,12 @@ assert.equal(typeof loginModule.Login, 'function')
 assert.equal(typeof loginModule.LoginCancelledError, 'function')
 assert.equal(typeof loginModule.LoginRequestError, 'function')
 assert.equal(loginModule.LoginRequestError.prototype instanceof Error, true)
+for (const removed of ['EnvironmentReader', 'processEnvironment', 'resolveApiHost']) {
+  assert.equal(removed in credentialManager, false, removed + ' is no longer exported')
+}
+assert.equal(credentialManager.credentialServiceForHost('API.Heroku.com:443'), 'heroku-cli')
+await assert.rejects(credentialManager.resolveStoredAuth({}), /host must be a non-empty host/)
+assert.throws(() => new loginModule.Login({apiClientForToken: () => ({})}), /apiUrl must be an absolute HTTPS URL/)
 
 const ambientTokenA = 'ambient-token-a'
 const operationTokenB = 'operation-token-b'
@@ -430,7 +442,7 @@ const injectedFetch = async (url, init) => {
 }
 const login = new loginModule.Login({
   apiClientForToken,
-  config: {requestTimeoutMs: 4321},
+  config: {apiUrl: 'https://api.heroku.com', gitHost: 'git.heroku.com', requestTimeoutMs: 4321},
   fetch: injectedFetch,
   prompt,
   storage,
@@ -547,6 +559,7 @@ const w3ApiClient = {
 const w3FactoryTokens = []
 const w3Login = new loginModule.Login({
   apiClientForToken(token) { w3FactoryTokens.push(token); return w3ApiClient },
+  config: {apiUrl: 'https://api.heroku.com', gitHost: 'git.heroku.com'},
   environment: {get() { return undefined }},
   fetch: w3Fetch,
   prompt: w3Prompt,

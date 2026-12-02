@@ -504,7 +504,8 @@ describe('Login', function () {
       for (const [config, host] of [
         [{apiUrl: 'https://api.heroku.com'}, 'api.heroku.com'],
         [{apiUrl: 'https://API.Staging.HerokuDev.com/'}, 'api.staging.herokudev.com'],
-        [{apiUrl: 'https://api.staging.herokudev.com:443'}, 'api.staging.herokudev.com:443'],
+        [{apiUrl: 'https://api.staging.herokudev.com:443'}, 'api.staging.herokudev.com'],
+        [{apiHost: 'API.Staging.HerokuDev.com:443', apiUrl: 'https://api.staging.herokudev.com'}, 'api.staging.herokudev.com'],
         [{apiUrl: 'https://custom.example.test:8443'}, 'custom.example.test:8443'],
         [{apiHost: 'Custom.Example.test', apiUrl: 'https://custom.example.test'}, 'custom.example.test'],
       ] as const) {
@@ -546,9 +547,7 @@ describe('Login', function () {
         queueInteractive(fixture.fetch)
         await fixture.login.login({method: 'interactive'})
         expect(fixture.fetch.requests[0].url).to.equal(`${new URL(apiUrl).href.replace(/\/$/, '')}/oauth/authorizations`)
-        const explicitPort = apiUrl.match(/:(\d+)$/)?.[1]
-        const expectedHost = `${new URL(apiUrl).hostname}${explicitPort ? `:${explicitPort}` : ''}`
-        expect(saveAuth.firstCall.args[2][0]).to.equal(expectedHost)
+        expect(saveAuth.firstCall.args[2][0]).to.equal(new URL(apiUrl).host)
       }
     })
 
@@ -558,7 +557,7 @@ describe('Login', function () {
         const fixture = loginFixture({config: {apiHost, apiUrl: 'https://custom-api.example.test'}, storage: storage({saveAuth})})
         queueInteractive(fixture.fetch)
         await fixture.login.login({method: 'interactive'})
-        expect(saveAuth.firstCall.args[2][0]).to.equal(apiHost)
+        expect(saveAuth.firstCall.args[2][0]).to.equal(apiHost.replace(/:443$/, ''))
       }
     })
 
@@ -1874,9 +1873,7 @@ describe('Login logout', function () {
       const fixture = loginFixture({config: {apiUrl}, storage: storage({removeAuth})})
       fixture.api.responses.push(response({}), response([], 401))
       await fixture.login.logout(entry)
-      const explicitPort = apiUrl.match(/:(\d+)$/)?.[1]
-      const expectedHost = `${new URL(apiUrl).hostname}${explicitPort ? `:${explicitPort}` : ''}`
-      expect(removeAuth.calledOnceWith(entry.account, [expectedHost])).to.be.true
+      expect(removeAuth.calledOnceWith(entry.account, [new URL(apiUrl).host])).to.be.true
     }
   })
 

@@ -7,7 +7,7 @@
     "noEmit": true,
     "rootDir": "..",
     "sourceMap": true,
-    "types": ["mocha", "node"]
+    "types": ["node"]
   },
   "include": [
     "./**/*",

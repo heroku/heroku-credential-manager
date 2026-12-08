@@ -1,7 +1,8 @@
-import {expect, use} from 'chai'
-import chaiAsPromised from 'chai-as-promised'
 import debug from 'debug'
 import sinon from 'sinon'
+import {
+  afterEach, beforeEach, describe, expect, it,
+} from 'vitest'
 
 import {LinuxHandler} from '../src/credential-handlers/linux-handler.js'
 import {MacOSHandler} from '../src/credential-handlers/macos-handler.js'
@@ -10,8 +11,6 @@ import {WindowsHandler} from '../src/credential-handlers/windows-handler.js'
 import * as credentialManager from '../src/index.js'
 import {CredentialStore} from '../src/lib/credential-storage-selector.js'
 import {NativeCredentialNotFoundError} from '../src/native-credential-not-found-error.js'
-
-use(chaiAsPromised)
 
 describe('credential-manager', function () {
   // default to use macOS platform for testing
@@ -36,14 +35,14 @@ describe('credential-manager', function () {
 
       await credentialManager.saveAuth('user@example.com', 'test-token', ['api.heroku.com'])
 
-      expect(macosStub.calledOnce).to.be.true
+      expect(macosStub.calledOnce).toBe(true)
       expect(macosStub.firstCall.args[0]).to.deep.equal({
         account: 'user@example.com',
         service: 'heroku-cli',
         token: 'test-token',
       })
-      expect(netrcStub.notCalled).to.be.true
-      expect(cleanupStub.calledOnceWith(['api.heroku.com'], 'user@example.com')).to.be.true
+      expect(netrcStub.notCalled).toBe(true)
+      expect(cleanupStub.calledOnceWith(['api.heroku.com'], 'user@example.com')).toBe(true)
     })
 
     it('preserves native save success when no fallback hosts are provided', async function () {
@@ -53,9 +52,9 @@ describe('credential-manager', function () {
 
       await credentialManager.saveAuth('user@example.com', 'test-token', [])
 
-      expect(macosStub.calledOnce).to.be.true
-      expect(netrcStub.notCalled).to.be.true
-      expect(cleanupStub.notCalled).to.be.true
+      expect(macosStub.calledOnce).toBe(true)
+      expect(netrcStub.notCalled).toBe(true)
+      expect(cleanupStub.notCalled).toBe(true)
     })
 
     it('throws an actionable error when native save fails without a fallback host', async function () {
@@ -64,10 +63,7 @@ describe('credential-manager', function () {
       sinon.stub(MacOSHandler.prototype, 'saveAuth').throws(new Error(`failed for ${account} with ${token}`))
 
       const result = credentialManager.saveAuth(account, token, [])
-      await expect(result).to.be.rejectedWith(
-        Error,
-        'Cannot save credentials to netrc: provide at least one valid, non-empty host',
-      )
+      await expect(result).rejects.toThrow('Cannot save credentials to netrc: provide at least one valid, non-empty host')
       await result.catch((error: Error) => {
         expect(error.message).to.not.contain(account)
         expect(error.message).to.not.contain(token)
@@ -82,9 +78,9 @@ describe('credential-manager', function () {
 
       await credentialManager.saveAuth('user@example.com', 'test-token', ['api.heroku.com'])
 
-      expect(macosStub.notCalled).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
-      expect(cleanupStub.notCalled).to.be.true
+      expect(macosStub.notCalled).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
+      expect(cleanupStub.notCalled).toBe(true)
     })
 
     it('throws before claiming success when forced-netrc mode has no hosts', async function () {
@@ -92,8 +88,8 @@ describe('credential-manager', function () {
       const macosStub = sinon.stub(MacOSHandler.prototype, 'saveAuth')
 
       await expect(credentialManager.saveAuth('user@example.com', 'test-token', []))
-        .to.be.rejectedWith(Error, 'Cannot save credentials to netrc: provide at least one valid, non-empty host')
-      expect(macosStub.notCalled).to.be.true
+        .rejects.toThrow('Cannot save credentials to netrc: provide at least one valid, non-empty host')
+      expect(macosStub.notCalled).toBe(true)
     })
 
     for (const hosts of [[''], ['   '], ['api.heroku.com', '']]) {
@@ -101,7 +97,7 @@ describe('credential-manager', function () {
         process.env.HEROKU_NETRC_WRITE = 'TRUE'
 
         await expect(credentialManager.saveAuth('user@example.com', 'test-token', hosts))
-          .to.be.rejectedWith(Error, 'Cannot save credentials to netrc: provide at least one valid, non-empty host')
+          .rejects.toThrow('Cannot save credentials to netrc: provide at least one valid, non-empty host')
       })
     }
 
@@ -112,9 +108,9 @@ describe('credential-manager', function () {
 
       await credentialManager.saveAuth('user@example.com', 'test-token', ['api.heroku.com'])
 
-      expect(macosStub.calledOnce).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
-      expect(cleanupStub.notCalled).to.be.true
+      expect(macosStub.calledOnce).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
+      expect(cleanupStub.notCalled).toBe(true)
     })
 
     it('should batch all hosts into one netrc save on fallback', async function () {
@@ -127,7 +123,7 @@ describe('credential-manager', function () {
       expect(netrcStub.calledOnceWith(
         {login: 'user@example.com', password: 'test-token'},
         hosts,
-      )).to.be.true
+      )).toBe(true)
     })
 
     it('does not leak account or token in native failure diagnostics', async function () {
@@ -157,9 +153,9 @@ describe('credential-manager', function () {
       const netrcStub = sinon.stub(NetrcHandler.prototype, 'saveAuthForHosts').throws(new Error('Netrc error'))
 
       await expect(credentialManager.saveAuth('user@example.com', 'test-token', ['api.heroku.com']))
-        .to.be.rejectedWith(Error, 'Netrc error')
-      expect(macosStub.calledOnce).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
+        .rejects.toThrow('Netrc error')
+      expect(macosStub.calledOnce).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
     })
 
     it('should save to credential store with custom service name', async function () {
@@ -174,7 +170,7 @@ describe('credential-manager', function () {
         service: 'custom-service',
         token: 'test-token',
       })
-      expect(netrcStub.notCalled).to.be.true
+      expect(netrcStub.notCalled).toBe(true)
     })
 
     it('should reject when stale netrc cleanup fails after a native save', async function () {
@@ -183,9 +179,9 @@ describe('credential-manager', function () {
       sinon.stub(NetrcHandler.prototype, 'removeAuthForHosts').rejects(new Error('Netrc cleanup error'))
 
       await expect(credentialManager.saveAuth('user@example.com', 'test-token', ['api.heroku.com']))
-        .to.be.rejectedWith(Error, 'Netrc cleanup error')
-      expect(macosStub.calledOnce).to.be.true
-      expect(netrcStub.notCalled).to.be.true
+        .rejects.toThrow('Netrc cleanup error')
+      expect(macosStub.calledOnce).toBe(true)
+      expect(netrcStub.notCalled).toBe(true)
     })
   })
 
@@ -197,10 +193,10 @@ describe('credential-manager', function () {
       const auth = await credentialManager.getAuth('user@example.com', 'api.heroku.com')
 
       expect(auth).to.deep.equal({account: 'user@example.com', token: 'keychain-token'})
-      expect(macosStub.calledOnce).to.be.true
+      expect(macosStub.calledOnce).toBe(true)
       expect(macosStub.firstCall.args[0]).to.equal('user@example.com')
       expect(macosStub.firstCall.args[1]).to.equal('heroku-cli')
-      expect(netrcStub.notCalled).to.be.true
+      expect(netrcStub.notCalled).toBe(true)
     })
 
     it('should retrieve from netrc-only when HEROKU_NETRC_WRITE is true', async function () {
@@ -210,8 +206,8 @@ describe('credential-manager', function () {
 
       const auth = await credentialManager.getAuth('user@example.com', 'api.heroku.com')
 
-      expect(macosStub.notCalled).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
+      expect(macosStub.notCalled).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
       expect(netrcStub.firstCall.args[0]).to.equal('api.heroku.com')
       expect(auth).to.deep.equal({account: 'user@example.com', token: 'netrc-token'})
     })
@@ -222,8 +218,8 @@ describe('credential-manager', function () {
       sinon.stub(NetrcHandler.prototype, 'getAuth').resolves({login: 'stored@example.com', password: 'stored-token'})
 
       await expect(credentialManager.getAuth('requested@example.com', 'api.heroku.com'))
-        .to.be.rejectedWith(Error, 'Netrc credential does not match the requested account for host')
-      expect(macosStub.notCalled).to.be.true
+        .rejects.toThrow('Netrc credential does not match the requested account for host')
+      expect(macosStub.notCalled).toBe(true)
     })
 
     it('rejects a netrc account that differs from the requested account', async function () {
@@ -231,7 +227,7 @@ describe('credential-manager', function () {
       sinon.stub(NetrcHandler.prototype, 'getAuth').resolves({login: 'stored@example.com', password: 'stored-token'})
 
       await expect(credentialManager.getAuth('requested@example.com', 'api.heroku.com'))
-        .to.be.rejectedWith(Error, 'Netrc credential does not match the requested account for host')
+        .rejects.toThrow('Netrc credential does not match the requested account for host')
     })
 
     it('should fall back to netrc if the native credential is missing', async function () {
@@ -241,8 +237,8 @@ describe('credential-manager', function () {
 
       const auth = await credentialManager.getAuth('user@example.com', 'api.heroku.com')
 
-      expect(macosStub.calledOnce).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
+      expect(macosStub.calledOnce).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
       expect(netrcStub.firstCall.args[0]).to.equal('api.heroku.com')
       expect(auth).to.deep.equal({account: 'user@example.com', token: 'netrc-token'})
     })
@@ -253,8 +249,8 @@ describe('credential-manager', function () {
       const netrcStub = sinon.stub(NetrcHandler.prototype, 'getAuth')
 
       await expect(credentialManager.getAuth('user@example.com', 'api.heroku.com'))
-        .to.be.rejectedWith(Error, 'Keychain unavailable')
-      expect(netrcStub.notCalled).to.be.true
+        .rejects.toThrow('Keychain unavailable')
+      expect(netrcStub.notCalled).toBe(true)
     })
 
     it('should throw error when credentials are not found in either location', async function () {
@@ -263,9 +259,9 @@ describe('credential-manager', function () {
       netrcStub.rejects(new Error('No auth found for api.heroku.com'))
 
       await expect(credentialManager.getAuth('user@example.com', 'api.heroku.com'))
-        .to.be.rejectedWith(Error, 'No auth found for api.heroku.com')
-      expect(macosStub.calledOnce).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
+        .rejects.toThrow('No auth found for api.heroku.com')
+      expect(macosStub.calledOnce).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
     })
 
     it('should throw error when netrc password is empty', async function () {
@@ -274,9 +270,9 @@ describe('credential-manager', function () {
       netrcStub.resolves({login: 'user@example.com', password: undefined})
 
       await expect(credentialManager.getAuth('user@example.com', 'api.heroku.com'))
-        .to.be.rejectedWith(Error, 'No auth found')
-      expect(macosStub.calledOnce).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
+        .rejects.toThrow('No auth found')
+      expect(macosStub.calledOnce).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
     })
 
     it('should throw error when netrc login is empty', async function () {
@@ -284,7 +280,7 @@ describe('credential-manager', function () {
       sinon.stub(NetrcHandler.prototype, 'getAuth').resolves({login: undefined, password: 'netrc-token'})
 
       await expect(credentialManager.getAuth('user@example.com', 'api.heroku.com'))
-        .to.be.rejectedWith(Error, 'No auth found')
+        .rejects.toThrow('No auth found')
     })
 
     it('should fall back to netrc when an account is not provided', async function () {
@@ -294,8 +290,8 @@ describe('credential-manager', function () {
 
       const auth = await credentialManager.getAuth(undefined, 'api.heroku.com')
 
-      expect(macosStub.notCalled).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
+      expect(macosStub.notCalled).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
       expect(auth).to.deep.equal({account: 'user@example.com', token: 'netrc-token'})
     })
 
@@ -307,7 +303,7 @@ describe('credential-manager', function () {
 
       expect(auth).to.deep.equal({account: 'user@example.com', token: 'keychain-token'})
       expect(macosStub.args[0][1]).to.equal('custom-service')
-      expect(netrcStub.notCalled).to.be.true
+      expect(netrcStub.notCalled).toBe(true)
     })
   })
 
@@ -318,10 +314,10 @@ describe('credential-manager', function () {
 
       await credentialManager.removeAuth('user@example.com', ['api.heroku.com'])
 
-      expect(macosStub.calledOnce).to.be.true
+      expect(macosStub.calledOnce).toBe(true)
       expect(macosStub.firstCall.args[0]).to.equal('user@example.com')
       expect(macosStub.firstCall.args[1]).to.equal('heroku-cli')
-      expect(netrcStub.calledOnce).to.be.true
+      expect(netrcStub.calledOnce).toBe(true)
       expect(netrcStub.firstCall.args).to.deep.equal([['api.heroku.com'], 'user@example.com', undefined])
     })
 
@@ -332,8 +328,8 @@ describe('credential-manager', function () {
 
       await credentialManager.removeAuth('user@example.com', ['api.heroku.com'])
 
-      expect(macosStub.calledOnce).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
+      expect(macosStub.calledOnce).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
     })
 
     it('should continue to netrc if credential store fails', async function () {
@@ -342,8 +338,8 @@ describe('credential-manager', function () {
 
       await credentialManager.removeAuth('user@example.com', ['api.heroku.com'])
 
-      expect(macosStub.calledOnce).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
+      expect(macosStub.calledOnce).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
     })
 
     it('should remove from credential store once and netrc once for multiple hosts', async function () {
@@ -352,8 +348,8 @@ describe('credential-manager', function () {
 
       await credentialManager.removeAuth('user@example.com', ['api.heroku.com', 'git.heroku.com'])
 
-      expect(macosStub.calledOnce).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
+      expect(macosStub.calledOnce).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
       expect(netrcStub.firstCall.args).to.deep.equal([
         ['api.heroku.com', 'git.heroku.com'],
         'user@example.com',
@@ -366,9 +362,9 @@ describe('credential-manager', function () {
       const netrcStub = sinon.stub(NetrcHandler.prototype, 'removeAuthForHosts').throws(new Error('Netrc error'))
 
       await expect(credentialManager.removeAuth('user@example.com', ['api.heroku.com']))
-        .to.be.rejectedWith(Error, 'Netrc error')
-      expect(macosStub.calledOnce).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
+        .rejects.toThrow('Netrc error')
+      expect(macosStub.calledOnce).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
     })
 
     it('should remove from credential store with custom service name', async function () {
@@ -386,8 +382,8 @@ describe('credential-manager', function () {
 
       await credentialManager.removeAuth(undefined, ['api.heroku.com'])
 
-      expect(macosStub.notCalled).to.be.true
-      expect(netrcStub.calledOnce).to.be.true
+      expect(macosStub.notCalled).toBe(true)
+      expect(netrcStub.calledOnce).toBe(true)
       expect(netrcStub.firstCall.args).to.deep.equal([['api.heroku.com'], undefined, undefined])
     })
 
@@ -398,9 +394,9 @@ describe('credential-manager', function () {
 
       await credentialManager.removeAuth('user@example.com', ['api.heroku.com'], 'heroku-cli', 'older-token')
 
-      expect(getStub.calledOnceWith('user@example.com', 'heroku-cli')).to.be.true
-      expect(removeStub.notCalled).to.be.true
-      expect(netrcStub.calledOnceWith(['api.heroku.com'], 'user@example.com', 'older-token')).to.be.true
+      expect(getStub.calledOnceWith('user@example.com', 'heroku-cli')).toBe(true)
+      expect(removeStub.notCalled).toBe(true)
+      expect(netrcStub.calledOnceWith(['api.heroku.com'], 'user@example.com', 'older-token')).toBe(true)
     })
 
     it('should remove a native token matching the expected token', async function () {
@@ -410,9 +406,9 @@ describe('credential-manager', function () {
 
       await credentialManager.removeAuth('user@example.com', ['api.heroku.com'], 'custom-service', 'token')
 
-      expect(getStub.calledOnceWith('user@example.com', 'custom-service')).to.be.true
-      expect(removeStub.calledOnceWith('user@example.com', 'custom-service')).to.be.true
-      expect(netrcStub.calledOnceWith(['api.heroku.com'], 'user@example.com', 'token')).to.be.true
+      expect(getStub.calledOnceWith('user@example.com', 'custom-service')).toBe(true)
+      expect(removeStub.calledOnceWith('user@example.com', 'custom-service')).toBe(true)
+      expect(netrcStub.calledOnceWith(['api.heroku.com'], 'user@example.com', 'token')).toBe(true)
     })
 
     it('should treat a missing expected native token as an idempotent removal', async function () {
@@ -422,8 +418,8 @@ describe('credential-manager', function () {
 
       await credentialManager.removeAuth('user@example.com', ['api.heroku.com'], 'heroku-cli', 'token')
 
-      expect(removeStub.notCalled).to.be.true
-      expect(netrcStub.calledOnceWith(['api.heroku.com'], 'user@example.com', 'token')).to.be.true
+      expect(removeStub.notCalled).toBe(true)
+      expect(netrcStub.calledOnceWith(['api.heroku.com'], 'user@example.com', 'token')).toBe(true)
     })
 
     it('should continue netrc cleanup when an expected native token read fails', async function () {
@@ -433,8 +429,8 @@ describe('credential-manager', function () {
 
       await credentialManager.removeAuth('user@example.com', ['api.heroku.com'], 'heroku-cli', 'token')
 
-      expect(removeStub.notCalled).to.be.true
-      expect(netrcStub.calledOnceWith(['api.heroku.com'], 'user@example.com', 'token')).to.be.true
+      expect(removeStub.notCalled).toBe(true)
+      expect(netrcStub.calledOnceWith(['api.heroku.com'], 'user@example.com', 'token')).toBe(true)
     })
 
     it('should not read native storage before unconditional removal', async function () {
@@ -444,8 +440,8 @@ describe('credential-manager', function () {
 
       await credentialManager.removeAuth('user@example.com', ['api.heroku.com'])
 
-      expect(getStub.notCalled).to.be.true
-      expect(removeStub.calledOnceWith('user@example.com', 'heroku-cli')).to.be.true
+      expect(getStub.notCalled).toBe(true)
+      expect(removeStub.calledOnceWith('user@example.com', 'heroku-cli')).toBe(true)
     })
   })
 
@@ -463,7 +459,7 @@ describe('credential-manager', function () {
 
       await credentialManager.listKeychainAccounts('custom-service')
 
-      expect(listStub.calledOnceWith('custom-service')).to.be.true
+      expect(listStub.calledOnceWith('custom-service')).toBe(true)
     })
 
     it('should return an empty array when no native credential store is available', async function () {

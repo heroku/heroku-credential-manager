@@ -1,6 +1,8 @@
-import {expect} from 'chai'
 import childProcess from 'node:child_process'
 import sinon from 'sinon'
+import {
+  afterEach, beforeEach, describe, expect, it,
+} from 'vitest'
 
 import {LinuxHandler} from '../../src/credential-handlers/linux-handler.js'
 import {NativeCredentialNotFoundError} from '../../src/native-credential-not-found-error.js'
@@ -30,12 +32,12 @@ describe('LinuxHandler', function () {
       })
 
       expect(handler.getAuth(account, service)).to.equal('my-secret-token')
-      expect(execSyncStub.called).to.be.false
+      expect(execSyncStub.called).toBe(false)
       expect(spawnSyncStub.calledOnceWithExactly(
         'secret-tool',
         ['lookup', '--', 'service', service, 'account', account],
         {encoding: 'utf8'},
-      )).to.be.true
+      )).toBe(true)
     })
 
     it('should call spawnSync with the correct arguments to retrieve the token', function () {
@@ -47,7 +49,7 @@ describe('LinuxHandler', function () {
         'secret-tool',
         ['lookup', '--', 'service', 'heroku-cli', 'account', 'test@example.com'],
         {encoding: 'utf8'},
-      )).to.be.true
+      )).toBe(true)
       expect(token).to.equal('my-secret-token')
     })
 
@@ -149,7 +151,7 @@ describe('LinuxHandler', function () {
         stderr: '',
       })
       handler.listAccounts('heroku-cli')
-      expect(spawnSyncStub.calledOnce).to.be.true
+      expect(spawnSyncStub.calledOnce).toBe(true)
       expect(spawnSyncStub.args[0][0]).to.equal('secret-tool')
       expect(spawnSyncStub.args[0][1]).to.deep.equal(['search', '--all', '--', 'service', 'heroku-cli'])
     })
@@ -232,7 +234,7 @@ attribute.service = heroku-cli
         stderr: '',
       })
       handler.removeAuth('test@example.com', 'heroku-cli')
-      expect(spawnSyncStub.calledOnce).to.be.true
+      expect(spawnSyncStub.calledOnce).toBe(true)
       expect(spawnSyncStub.args[0][0]).to.equal('secret-tool')
       expect(spawnSyncStub.args[0][1]).to.deep.equal(['clear', '--', 'service', 'heroku-cli', 'account', 'test@example.com'])
     })
@@ -344,7 +346,7 @@ attribute.service = heroku-cli
       }
       handler.saveAuth(authMock)
 
-      expect(spawnSyncStub.calledOnce).to.be.true
+      expect(spawnSyncStub.calledOnce).toBe(true)
       expect(spawnSyncStub.args[0][0]).to.equal('secret-tool')
       expect(spawnSyncStub.args[0][1]).to.deep.equal([
         'store',
@@ -456,7 +458,7 @@ attribute.service = heroku-cli
     for (const testCase of cases) {
       it(`should reject NUL in ${testCase.name} before spawning`, function () {
         expect(() => testCase.invoke(handler)).to.throw(testCase.expected)
-        expect(spawnSyncStub.called).to.be.false
+        expect(spawnSyncStub.called).toBe(false)
       })
     }
   })

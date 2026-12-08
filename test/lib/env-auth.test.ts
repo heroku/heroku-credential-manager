@@ -1,4 +1,7 @@
-import {expect} from 'chai'
+
+import {
+  describe, expect, it,
+} from 'vitest'
 
 import {resolveEnvAuth} from '../../src/lib/env-auth.js'
 

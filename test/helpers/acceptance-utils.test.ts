@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import {
+  afterEach, beforeEach, describe, it,
+} from 'vitest'
 
 import {
   assertNativeAcceptanceEnvironment,
@@ -100,8 +103,8 @@ describe('acceptance utils', function () {
     assert.throws(assertNativeAcceptanceEnvironment, /USERPROFILE must equal the isolated acceptance home/)
   })
 
-  it('refuses a mismatched CoreFoundation home on macOS', function () {
-    if (process.platform !== 'darwin') this.skip()
+  it('refuses a mismatched CoreFoundation home on macOS', function ({skip}) {
+    if (process.platform !== 'darwin') skip()
 
     process.env.CFFIXED_USER_HOME = path.join(tempParent, 'not-the-acceptance-home')
 
@@ -168,8 +171,8 @@ describe('acceptance utils', function () {
     assert.equal(fs.existsSync(setup.tmpDir), false)
   })
 
-  it('restores an existing Windows executable-search setting', function () {
-    if (process.platform !== 'win32') this.skip()
+  it('restores an existing Windows executable-search setting', function ({skip}) {
+    if (process.platform !== 'win32') skip()
     process.env.NoDefaultCurrentDirectoryInExePath = 'existing-value'
     const setup = setupFakeCredentialStore()
 

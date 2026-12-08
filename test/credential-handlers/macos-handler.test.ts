@@ -1,6 +1,8 @@
-import {expect} from 'chai'
 import childProcess from 'node:child_process'
 import sinon from 'sinon'
+import {
+  afterEach, beforeEach, describe, expect, it,
+} from 'vitest'
 
 import {MacOSHandler} from '../../src/credential-handlers/macos-handler.js'
 import {NativeCredentialNotFoundError} from '../../src/native-credential-not-found-error.js'
@@ -30,12 +32,12 @@ describe('MacOSHandler', function () {
       })
 
       expect(handler.getAuth(account, service)).to.equal('my-secret-token')
-      expect(execSyncStub.called).to.be.false
+      expect(execSyncStub.called).toBe(false)
       expect(spawnSyncStub.calledOnceWithExactly(
         'security',
         ['find-generic-password', '-a', account, '-s', service, '-w'],
         {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']},
-      )).to.be.true
+      )).toBe(true)
     })
 
     it('should call spawnSync with the correct arguments to retrieve the token', function () {
@@ -47,7 +49,7 @@ describe('MacOSHandler', function () {
         'security',
         ['find-generic-password', '-a', 'test@example.com', '-s', 'heroku-cli', '-w'],
         {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']},
-      )).to.be.true
+      )).toBe(true)
       expect(token).to.equal('my-secret-token')
     })
 
@@ -119,12 +121,12 @@ describe('MacOSHandler', function () {
       })
       handler.listAccounts('heroku-cli')
 
-      expect(execSyncStub.called).to.be.false
+      expect(execSyncStub.called).toBe(false)
       expect(spawnSyncStub.calledOnceWithExactly(
         'security',
         ['dump-keychain'],
         {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']},
-      )).to.be.true
+      )).toBe(true)
     })
 
     it('should return an array of accounts when multiple credentials are found', function () {
@@ -243,7 +245,7 @@ attributes:
         'security',
         ['delete-generic-password', '-a', 'test@example.com', '-s', 'heroku-cli'],
         {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']},
-      )).to.be.true
+      )).toBe(true)
     })
 
     it('should throw an error when removal fails', function () {
@@ -275,12 +277,12 @@ attributes:
       })
 
       handler.removeAuth(account, service)
-      expect(execSyncStub.called).to.be.false
+      expect(execSyncStub.called).toBe(false)
       expect(spawnSyncStub.calledOnceWithExactly(
         'security',
         ['delete-generic-password', '-a', account, '-s', service],
         {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']},
-      )).to.be.true
+      )).toBe(true)
     })
 
     it('should scrub sensitive data from removal diagnostics', function () {
@@ -321,7 +323,7 @@ attributes:
         'security',
         ['add-generic-password', '-U', '-a', 'test@example.com', '-s', 'heroku-cli', '-w', 'mytoken'],
         {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']},
-      )).to.be.true
+      )).toBe(true)
     })
 
     it('should throw an error when add command fails', function () {
@@ -354,12 +356,12 @@ attributes:
       })
 
       handler.saveAuth({account, service, token})
-      expect(execSyncStub.called).to.be.false
+      expect(execSyncStub.called).toBe(false)
       expect(spawnSyncStub.calledOnceWithExactly(
         'security',
         ['add-generic-password', '-U', '-a', account, '-s', service, '-w', token],
         {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']},
-      )).to.be.true
+      )).toBe(true)
     })
 
     it('should scrub account, service, and token from save diagnostics', function () {
@@ -405,7 +407,7 @@ attributes:
     for (const testCase of cases) {
       it(`should reject NUL in ${testCase.name} before spawning`, function () {
         expect(() => testCase.invoke(handler)).to.throw(testCase.expected)
-        expect(spawnSyncStub.called).to.be.false
+        expect(spawnSyncStub.called).toBe(false)
       })
     }
   })

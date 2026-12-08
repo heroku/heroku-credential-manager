@@ -1,15 +1,17 @@
-import {expect} from 'chai'
 import {execa, ExecaError} from 'execa'
 import fs from 'fs-extra'
 import os from 'node:os'
 import path from 'node:path'
 import sinon from 'sinon'
+import {
+  afterEach, beforeEach, describe, expect, it,
+} from 'vitest'
 
 import {Netrc, parse} from '../../src/lib/netrc-parser.js'
 
 process.env.NETRC_PARSER_DEBUG = '1'
 
-const skipOnWindows = process.platform === 'win32' ? it.skip : it
+const isWindows = process.platform === 'win32'
 const permissionBits = (mode: number) => mode % 0o1000
 
 function configureDefaultNetrcHome(home: string): {cleanup: () => void; filename: string} {
@@ -71,7 +73,7 @@ describe('netrc', function () {
       const netrc = new Netrc()
       expect(netrc.file).to.equal(path.join(home, setup.filename))
       netrc.loadSync()
-      expect(Boolean(netrc.machines)).to.be.true
+      expect(Boolean(netrc.machines)).toBe(true)
     } finally {
       setup.cleanup()
       fs.removeSync(home)
@@ -85,7 +87,7 @@ describe('netrc', function () {
       const netrc = new Netrc()
       expect(netrc.file).to.equal(path.join(home, setup.filename))
       await netrc.load()
-      expect(Boolean(netrc.machines)).to.be.true
+      expect(Boolean(netrc.machines)).toBe(true)
     } finally {
       setup.cleanup()
       fs.removeSync(home)
@@ -142,7 +144,7 @@ machine ray login demo password mypassword
     expect(netrc.machines.ray.password).to.equal('mypassword')
   })
 
-  it('it loads the netrc file with comments', function () {
+  it('loads the netrc file with comments', function () {
     const f = 'tmp/netrc'
     fs.writeFileSync(
       f,
@@ -207,11 +209,11 @@ pQgBLBordnqQajWt1ao+8AZiAsOooF0wJqm/mH1Og5/ADuhvZEQ=
 =PGaL
 -----END PGP MESSAGE-----`
 
-  skipOnWindows('synchronously decrypts gpg-encrypted netrc file', async function () {
+  it.skipIf(isWindows)('synchronously decrypts gpg-encrypted netrc file', async function ({skip}) {
     await configureGpgMock().catch(error => {
       if (error instanceof ExecaError && error.code === 'ENOENT') {
         console.log('GPG not found, skipping test')
-        return this.skip()
+        return skip()
       }
     })
     const f = 'tmp/netrc.gpg'
@@ -229,11 +231,11 @@ pQgBLBordnqQajWt1ao+8AZiAsOooF0wJqm/mH1Og5/ADuhvZEQ=
     expect(permissionBits(fs.statSync(f).mode)).to.equal(0o600)
   })
 
-  skipOnWindows('asynchronously decrypts gpg-encrypted netrc file', async function () {
+  it.skipIf(isWindows)('asynchronously decrypts gpg-encrypted netrc file', async function ({skip}) {
     await configureGpgMock().catch(error => {
       if (error instanceof ExecaError && error.code === 'ENOENT') {
         console.log('GPG not found, skipping test')
-        return this.skip()
+        return skip()
       }
     })
     const f = 'tmp/netrc.gpg'
@@ -251,7 +253,7 @@ pQgBLBordnqQajWt1ao+8AZiAsOooF0wJqm/mH1Og5/ADuhvZEQ=
     expect(permissionBits(fs.statSync(f).mode)).to.equal(0o600)
   })
 
-  skipOnWindows('synchronously tightens existing file permissions and preserves formatting', function () {
+  it.skipIf(isWindows)('synchronously tightens existing file permissions and preserves formatting', function () {
     const f = 'tmp/netrc'
     const contents = `# credentials
 machine api.heroku.com
@@ -269,7 +271,7 @@ machine api.heroku.com
     expect(permissionBits(fs.statSync(f).mode)).to.equal(0o600)
   })
 
-  skipOnWindows('asynchronously tightens existing file permissions and preserves formatting', async function () {
+  it.skipIf(isWindows)('asynchronously tightens existing file permissions and preserves formatting', async function () {
     const f = 'tmp/netrc'
     const contents = `# credentials
 machine api.heroku.com
@@ -287,7 +289,7 @@ machine api.heroku.com
     expect(permissionBits(fs.statSync(f).mode)).to.equal(0o600)
   })
 
-  skipOnWindows('creates new files with restricted permissions for sync and async saves', async function () {
+  it.skipIf(isWindows)('creates new files with restricted permissions for sync and async saves', async function () {
     const syncFile = 'tmp/netrc-sync'
     const asyncFile = 'tmp/netrc-async'
     const syncNetrc = new Netrc(syncFile)
@@ -304,7 +306,7 @@ machine api.heroku.com
     expect(permissionBits(fs.statSync(asyncFile).mode)).to.equal(0o600)
   })
 
-  skipOnWindows('synchronously refuses a symlink target without modifying its destination', function () {
+  it.skipIf(isWindows)('synchronously refuses a symlink target without modifying its destination', function () {
     const target = 'tmp/netrc-target'
     const f = 'tmp/netrc'
     const contents = 'machine api.heroku.com login user@example.com password original\n'
@@ -320,7 +322,7 @@ machine api.heroku.com
     expect(fs.lstatSync(f).isSymbolicLink()).to.equal(true)
   })
 
-  skipOnWindows('asynchronously refuses a symlink target without modifying its destination', async function () {
+  it.skipIf(isWindows)('asynchronously refuses a symlink target without modifying its destination', async function () {
     const target = 'tmp/netrc-target'
     const f = 'tmp/netrc'
     const contents = 'machine api.heroku.com login user@example.com password original\n'
@@ -342,11 +344,11 @@ machine api.heroku.com
     expect(fs.lstatSync(f).isSymbolicLink()).to.equal(true)
   })
 
-  skipOnWindows('refuses encrypted symlink targets without modifying the destination', async function () {
+  it.skipIf(isWindows)('refuses encrypted symlink targets without modifying the destination', async function ({skip}) {
     await configureGpgMock().catch(error => {
       if (error instanceof ExecaError && error.code === 'ENOENT') {
         console.log('GPG not found, skipping test')
-        return this.skip()
+        return skip()
       }
     })
     const target = 'tmp/netrc-target.gpg'

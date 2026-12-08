@@ -1,14 +1,13 @@
-import {expect, use} from 'chai'
-import chaiAsPromised from 'chai-as-promised'
 import sinon from 'sinon'
+import {
+  afterEach, beforeEach, describe, expect, it,
+} from 'vitest'
 
 import {MacOSHandler} from '../src/credential-handlers/macos-handler.js'
 import {NetrcHandler} from '../src/credential-handlers/netrc-handler.js'
 import * as credentialManager from '../src/index.js'
 import {CredentialStore} from '../src/lib/credential-storage-selector.js'
 import {NativeCredentialNotFoundError} from '../src/native-credential-not-found-error.js'
-
-use(chaiAsPromised)
 
 describe('native credential error reporting', function () {
   let reporter: sinon.SinonStub
@@ -35,8 +34,8 @@ describe('native credential error reporting', function () {
 
     await credentialManager.saveAuth('user@example.com', 'test-token', ['api.heroku.com'])
 
-    expect(netrcSave.calledOnce).to.be.true
-    expect(reporter.calledOnce).to.be.true
+    expect(netrcSave.calledOnce).toBe(true)
+    expect(reporter.calledOnce).toBe(true)
     expect(reporter.firstCall.args[0]).to.equal(failure)
     expect(reporter.firstCall.args[1]).to.deep.equal({
       credentialStore: CredentialStore.MacOSKeychain,
@@ -50,9 +49,9 @@ describe('native credential error reporting', function () {
     const netrcGet = sinon.stub(NetrcHandler.prototype, 'getAuth')
 
     await expect(credentialManager.getAuth('user@example.com', 'api.heroku.com'))
-      .to.be.rejectedWith(Error, 'Keychain unavailable')
-    expect(netrcGet.notCalled).to.be.true
-    expect(reporter.calledOnce).to.be.true
+      .rejects.toThrow('Keychain unavailable')
+    expect(netrcGet.notCalled).toBe(true)
+    expect(reporter.calledOnce).toBe(true)
     expect(reporter.firstCall.args[1]).to.deep.equal({
       credentialStore: CredentialStore.MacOSKeychain,
       operation: 'getAuth',
@@ -66,7 +65,7 @@ describe('native credential error reporting', function () {
     const auth = await credentialManager.getAuth('user@example.com', 'api.heroku.com')
 
     expect(auth).to.deep.equal({account: 'user@example.com', token: 'netrc-token'})
-    expect(reporter.notCalled).to.be.true
+    expect(reporter.notCalled).toBe(true)
   })
 
   it('reports a native removeAuth failure (operation removeAuth) and still cleans netrc', async function () {
@@ -77,8 +76,8 @@ describe('native credential error reporting', function () {
 
     await credentialManager.removeAuth('user@example.com', ['api.heroku.com'])
 
-    expect(netrcRemove.calledOnce).to.be.true
-    expect(reporter.calledOnce).to.be.true
+    expect(netrcRemove.calledOnce).toBe(true)
+    expect(reporter.calledOnce).toBe(true)
     expect(reporter.firstCall.args[0]).to.equal(failure)
     expect(reporter.firstCall.args[1]).to.deep.equal({
       credentialStore: CredentialStore.MacOSKeychain,
@@ -93,7 +92,7 @@ describe('native credential error reporting', function () {
     const accounts = await credentialManager.listKeychainAccounts()
 
     expect(accounts).to.deep.equal([])
-    expect(reporter.calledOnce).to.be.true
+    expect(reporter.calledOnce).toBe(true)
     expect(reporter.firstCall.args[1]).to.deep.equal({
       credentialStore: CredentialStore.MacOSKeychain,
       operation: 'listKeychainAccounts',

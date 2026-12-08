@@ -1,6 +1,7 @@
-import {expect, use} from 'chai'
-import chaiAsPromised from 'chai-as-promised'
 import sinon from 'sinon'
+import {
+  afterEach, describe, expect, it,
+} from 'vitest'
 
 import type {HerokuApiClientLike, HerokuApiRequestOptions, HerokuApiResponse} from '../../src/login/index.js'
 
@@ -12,8 +13,6 @@ import {
   LoginRequestError,
   normalizeLoginRequestError,
 } from '../../src/login/http.js'
-
-use(chaiAsPromised)
 
 function response<T>(body: T, status = 200, headers: Record<string, string> = {}): HerokuApiResponse<T> {
   return {body, headers, status}
@@ -290,8 +289,8 @@ describe('login requests', function () {
 
       expect(await herokuApiGet(api, '/account', {headers: {Range: 'id ..;'}, signal: controller.signal, timeoutMs: 10})).to.deep.equal(response({email: 'test@example.com'}))
       expect(await herokuApiDelete(api, '/oauth/sessions/~', {signal: controller.signal, timeoutMs: 10})).to.deep.equal(response(undefined, 204))
-      expect(get.calledOnceWith('/account', {headers: {Range: 'id ..;'}, signal: controller.signal, timeoutMs: 10})).to.be.true
-      expect(deleteRequest.calledOnceWith('/oauth/sessions/~', {signal: controller.signal, timeoutMs: 10})).to.be.true
+      expect(get.calledOnceWith('/account', {headers: {Range: 'id ..;'}, signal: controller.signal, timeoutMs: 10})).toBe(true)
+      expect(deleteRequest.calledOnceWith('/oauth/sessions/~', {signal: controller.signal, timeoutMs: 10})).toBe(true)
     })
 
     it('preserves Range and Next-Range response metadata', async function () {
@@ -317,8 +316,8 @@ describe('login requests', function () {
       const deleteOperation = herokuApiDelete(api, '/oauth/sessions/~', {signal: controller.signal, timeoutMs: 123})
       const reason = new Error('operation cancelled')
       controller.abort(reason)
-      await expect(getOperation).to.be.rejectedWith('operation cancelled')
-      await expect(deleteOperation).to.be.rejectedWith('operation cancelled')
+      await expect(getOperation).rejects.toThrow('operation cancelled')
+      await expect(deleteOperation).rejects.toThrow('operation cancelled')
       expect(get.firstCall.args[1]).to.include({signal: controller.signal, timeoutMs: 123})
       expect(deleteRequest.firstCall.args[1]).to.include({signal: controller.signal, timeoutMs: 123})
     })
@@ -340,7 +339,7 @@ describe('login requests', function () {
           headers: {'x-request-source': 'default-fetch'},
         })
 
-        expect(globalFetch.calledOnce).to.be.true
+        expect(globalFetch.calledOnce).toBe(true)
         expect(globalFetch.firstCall.thisValue).to.equal(globalThis)
         expect(globalFetch.firstCall.args[0]).to.equal('https://login.heroku.test/global')
         const options = globalFetch.firstCall.args[1] as RequestInit
@@ -415,9 +414,9 @@ describe('login requests', function () {
         const operation = request(fetchStub, parent.signal)
         parent.abort(new Error('parent stopped'))
         // eslint-disable-next-line no-await-in-loop
-        await expect(operation).to.be.rejectedWith('parent stopped')
-        expect(add.calledOnce).to.be.true
-        expect(remove.calledOnceWith('abort')).to.be.true
+        await expect(operation).rejects.toThrow('parent stopped')
+        expect(add.calledOnce).toBe(true)
+        expect(remove.calledOnceWith('abort')).toBe(true)
       }
     })
 
@@ -442,11 +441,11 @@ describe('login requests', function () {
       ]
       await Promise.resolve()
       expect(signals).to.have.length(2)
-      expect(signals.every(signal => !signal.aborted)).to.be.true
-      const rejections = requests.map(request => expect(request).to.be.rejectedWith('Login request timed out'))
+      expect(signals.every(signal => !signal.aborted)).toBe(true)
+      const rejections = requests.map(request => expect(request).rejects.toThrow('Login request timed out'))
       await clock.tickAsync(10)
       await Promise.all(rejections)
-      expect(signals.every(signal => signal.aborted)).to.be.true
+      expect(signals.every(signal => signal.aborted)).toBe(true)
       expect(abortReasons).to.have.length(2)
       for (const reason of abortReasons) expect(reason).to.be.instanceOf(Error).and.include({message: 'Login request timed out'})
       expect(clock.countTimers()).to.equal(0)
@@ -459,8 +458,11 @@ describe('login requests', function () {
       })) as unknown as typeof fetch
       const getOperation = fetchGet(fetchStub, 'https://login.heroku.test/poll', {timeoutMs: 17})
       const postOperation = fetchJsonPost(fetchStub, 'https://login.heroku.test/auth', {}, {timeoutMs: 29})
-      const getRejection = expect(getOperation).to.be.rejectedWith('Login request timed out')
-      const postRejection = expect(postOperation).to.be.rejectedWith('Login request timed out')
+      // These assertions settle only after the fake clock ticks below, so they're awaited there.
+      // eslint-disable-next-line vitest/valid-expect
+      const getRejection = expect(getOperation).rejects.toThrow('Login request timed out')
+      // eslint-disable-next-line vitest/valid-expect
+      const postRejection = expect(postOperation).rejects.toThrow('Login request timed out')
       let postSettled = false
       postOperation.finally(() => {
         postSettled = true
@@ -468,10 +470,10 @@ describe('login requests', function () {
 
       await clock.tickAsync(17)
       await getRejection
-      expect(postSettled).to.be.false
+      expect(postSettled).toBe(false)
       await clock.tickAsync(12)
       await postRejection
-      expect(postSettled).to.be.true
+      expect(postSettled).toBe(true)
       expect(clock.countTimers()).to.equal(0)
     })
 

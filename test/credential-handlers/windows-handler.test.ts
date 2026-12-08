@@ -1,7 +1,9 @@
-import {expect} from 'chai'
 import childProcess from 'node:child_process'
 import fs from 'node:fs'
 import sinon from 'sinon'
+import {
+  afterEach, beforeEach, describe, expect, it,
+} from 'vitest'
 
 import {WindowsHandler} from '../../src/credential-handlers/windows-handler.js'
 import {NativeCredentialNotFoundError} from '../../src/native-credential-not-found-error.js'
@@ -106,7 +108,7 @@ describe('WindowsHandler', function () {
         expect(call).to.throw('Credential values must not contain NUL characters').and.not.match(/private/)
       }
 
-      expect(spawnSyncStub.called).to.be.false
+      expect(spawnSyncStub.called).toBe(false)
     })
   })
 
@@ -259,7 +261,7 @@ describe('WindowsHandler', function () {
 
       handler.removeAuth('test@example.com', 'heroku-cli')
 
-      expect(spawnSyncStub.calledOnce).to.be.true
+      expect(spawnSyncStub.calledOnce).toBe(true)
       expect(spawnSyncStub.args[0][2].env.HEROKU_CREDENTIAL_OPERATION).to.equal('remove')
     })
 
@@ -314,7 +316,7 @@ describe('WindowsHandler', function () {
 
       handler.saveAuth({account: 'test@example.com', service: 'heroku-cli', token: 'mytökén'})
 
-      expect(spawnSyncStub.calledOnce).to.be.true
+      expect(spawnSyncStub.calledOnce).toBe(true)
       expect(spawnSyncStub.args[0][2].env.HEROKU_CREDENTIAL_OPERATION).to.equal('save')
       expect(spawnSyncStub.args[0][2].input).to.equal(encode('mytökén'))
     })

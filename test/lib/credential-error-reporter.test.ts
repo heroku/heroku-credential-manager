@@ -1,5 +1,7 @@
-import {expect} from 'chai'
 import sinon from 'sinon'
+import {
+  afterEach, describe, expect, it,
+} from 'vitest'
 
 import {reportCredentialError, setCredentialErrorReporter} from '../../src/lib/credential-error-reporter.js'
 import {CredentialStore} from '../../src/lib/credential-storage-selector.js'
@@ -18,7 +20,7 @@ describe('credential-error-reporter', function () {
 
     await reportCredentialError(error, context)
 
-    expect(reporter.calledOnce).to.be.true
+    expect(reporter.calledOnce).toBe(true)
     expect(reporter.firstCall.args[0]).to.equal(error)
     expect(reporter.firstCall.args[1]).to.deep.equal(context)
   })

@@ -1,9 +1,10 @@
-import {expect, use} from 'chai'
-import chaiAsPromised from 'chai-as-promised'
 import fs from 'node:fs'
 import os from 'node:os'
 import {join} from 'node:path'
 import sinon from 'sinon'
+import {
+  afterEach, beforeEach, describe, expect, it,
+} from 'vitest'
 
 import type {
   AuthStorage, LoginStateLocation, LoginStateRead, StoredAuthResolution,
@@ -17,8 +18,6 @@ import {
 } from '../src/index.js'
 import {MissingCredentialError} from '../src/lib/missing-credential-error.js'
 import {NativeCredentialNotFoundError} from '../src/native-credential-not-found-error.js'
-
-use(chaiAsPromised)
 
 const STAGING_HOST = 'api.staging.herokudev.com'
 const STAGING_SERVICE = `heroku-cli@${STAGING_HOST}`
@@ -73,8 +72,8 @@ describe('resolveStoredAuth', function () {
       loginState: consulted('state@example.com'),
       token: 'token',
     })
-    expect(storage.readLoginState.calledOnceWithExactly({dataDir: '/data', service: DEFAULT_CREDENTIAL_SERVICE})).to.be.true
-    expect(storage.getAuth.calledOnceWithExactly('state@example.com', 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE)).to.be.true
+    expect(storage.readLoginState.calledOnceWithExactly({dataDir: '/data', service: DEFAULT_CREDENTIAL_SERVICE})).toBe(true)
+    expect(storage.getAuth.calledOnceWithExactly('state@example.com', 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE)).toBe(true)
   })
 
   it('reads only its own service state, and derives the service from the host', async function () {
@@ -82,8 +81,8 @@ describe('resolveStoredAuth', function () {
 
     const result = await resolveStoredAuth({dataDir: '/data', host: STAGING_HOST, storage})
 
-    expect(storage.readLoginState.calledOnceWithExactly({dataDir: '/data', service: STAGING_SERVICE})).to.be.true
-    expect(storage.getAuth.calledOnceWithExactly('state@example.com', STAGING_HOST, STAGING_SERVICE)).to.be.true
+    expect(storage.readLoginState.calledOnceWithExactly({dataDir: '/data', service: STAGING_SERVICE})).toBe(true)
+    expect(storage.getAuth.calledOnceWithExactly('state@example.com', STAGING_HOST, STAGING_SERVICE)).toBe(true)
     expect(result.loginState).to.deep.equal(consulted('state@example.com', STAGING_SERVICE))
   })
 
@@ -92,23 +91,23 @@ describe('resolveStoredAuth', function () {
 
     await resolveStoredAuth({dataDir: '/data', host: 'API.Staging.HerokuDev.com', storage})
 
-    expect(storage.readLoginState.calledOnceWithExactly({dataDir: '/data', service: STAGING_SERVICE})).to.be.true
-    expect(storage.getAuth.calledOnceWithExactly('state@example.com', STAGING_HOST, STAGING_SERVICE)).to.be.true
+    expect(storage.readLoginState.calledOnceWithExactly({dataDir: '/data', service: STAGING_SERVICE})).toBe(true)
+    expect(storage.getAuth.calledOnceWithExactly('state@example.com', STAGING_HOST, STAGING_SERVICE)).toBe(true)
   })
 
   it('ignores HEROKU_HOST and HEROKU_API_URL', async function () {
     sinon.stub(process, 'env').value({HEROKU_API_URL: 'https://attacker.test', HEROKU_HOST: 'attacker.test'})
     const storage = fakeStorage()
     await resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage})
-    expect(storage.getAuth.calledOnceWithExactly('state@example.com', 'api.heroku.com', 'heroku-cli')).to.be.true
+    expect(storage.getAuth.calledOnceWithExactly('state@example.com', 'api.heroku.com', 'heroku-cli')).toBe(true)
   })
 
   it('rejects a missing or invalid host before any I/O', async function () {
     for (const host of [undefined, 'https://api.heroku.com', 'api.heroku.com/path', '', 'api heroku.com']) {
       const storage = fakeStorage()
       // eslint-disable-next-line no-await-in-loop
-      await expect(resolveStoredAuth({dataDir: '/data', host: host as string, storage}), String(host)).to.be.rejectedWith('host must be')
-      expect(storage.readLoginState.notCalled && storage.getAuth.notCalled, String(host)).to.be.true
+      await expect(resolveStoredAuth({dataDir: '/data', host: host as string, storage}), String(host)).rejects.toThrow('host must be')
+      expect(storage.readLoginState.notCalled && storage.getAuth.notCalled, String(host)).toBe(true)
     }
   })
 
@@ -119,8 +118,8 @@ describe('resolveStoredAuth', function () {
       dataDir: '/data', host: 'api.heroku.com', service: 'private-heroku-cli', storage,
     })
 
-    expect(storage.readLoginState.calledOnceWithExactly({dataDir: '/data', service: 'private-heroku-cli'})).to.be.true
-    expect(storage.getAuth.calledOnceWithExactly('state@example.com', 'api.heroku.com', 'private-heroku-cli')).to.be.true
+    expect(storage.readLoginState.calledOnceWithExactly({dataDir: '/data', service: 'private-heroku-cli'})).toBe(true)
+    expect(storage.getAuth.calledOnceWithExactly('state@example.com', 'api.heroku.com', 'private-heroku-cli')).toBe(true)
   })
 
   it('reads only netrc without a dataDir', async function () {
@@ -128,8 +127,8 @@ describe('resolveStoredAuth', function () {
 
     const result = await resolveStoredAuth({host: 'api.heroku.com', storage})
 
-    expect(storage.readLoginState.notCalled).to.be.true
-    expect(storage.getAuth.calledOnceWithExactly(undefined, 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE)).to.be.true
+    expect(storage.readLoginState.notCalled).toBe(true)
+    expect(storage.getAuth.calledOnceWithExactly(undefined, 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE)).toBe(true)
     expect(result).to.deep.include({account: 'netrc@example.com', found: true, loginState: {consulted: false}})
   })
 
@@ -139,8 +138,8 @@ describe('resolveStoredAuth', function () {
 
     const result = await resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage})
 
-    expect(storage.readLoginState.notCalled).to.be.true
-    expect(storage.getAuth.calledOnceWithExactly(undefined, 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE)).to.be.true
+    expect(storage.readLoginState.notCalled).toBe(true)
+    expect(storage.getAuth.calledOnceWithExactly(undefined, 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE)).toBe(true)
     expect(result.loginState).to.deep.equal({consulted: false})
   })
 
@@ -152,14 +151,14 @@ describe('resolveStoredAuth', function () {
       account: 'state@example.com',
       loginState: consulted('state@example.com'),
     })
-    expect(padded.getAuth.calledOnceWithExactly('state@example.com', 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE)).to.be.true
+    expect(padded.getAuth.calledOnceWithExactly('state@example.com', 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE)).toBe(true)
 
     for (const account of ['  ', 123]) {
       const invalid = fakeStorage()
       invalid.readLoginState.resolves({account} as {account: string})
       // eslint-disable-next-line no-await-in-loop
       const result = await resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage: invalid})
-      expect(invalid.getAuth.calledOnceWithExactly(undefined, 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE), String(account)).to.be.true
+      expect(invalid.getAuth.calledOnceWithExactly(undefined, 'api.heroku.com', DEFAULT_CREDENTIAL_SERVICE), String(account)).toBe(true)
       expect(result.loginState, String(account)).to.deep.equal(consulted())
     }
   })
@@ -190,7 +189,7 @@ describe('resolveStoredAuth', function () {
       const storage = fakeStorage()
       storage.getAuth.resolves(auth)
       // eslint-disable-next-line no-await-in-loop
-      expect((await resolveStoredAuth({host: 'api.heroku.com', storage})).found, JSON.stringify(auth)).to.be.false
+      expect((await resolveStoredAuth({host: 'api.heroku.com', storage})).found, JSON.stringify(auth)).toBe(false)
     }
   })
 
@@ -199,7 +198,7 @@ describe('resolveStoredAuth', function () {
     const storage = fakeStorage()
     storage.getAuth.rejects(error)
 
-    await expect(resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage})).to.be.rejectedWith(error)
+    await expect(resolveStoredAuth({dataDir: '/data', host: 'api.heroku.com', storage})).rejects.toBe(error)
   })
 
   it('rejects an invalid service before any I/O, with or without native storage', async function () {
@@ -209,11 +208,11 @@ describe('resolveStoredAuth', function () {
       // eslint-disable-next-line no-await-in-loop
       await expect(resolveStoredAuth({
         dataDir: '/data', host: 'api.heroku.com', service: 'a\0b', storage,
-      }), String(native)).to.be.rejectedWith(TypeError)
-      expect(storage.readLoginState.notCalled && storage.getAuth.notCalled, String(native)).to.be.true
+      }), String(native)).rejects.toThrow(TypeError)
+      expect(storage.readLoginState.notCalled && storage.getAuth.notCalled, String(native)).toBe(true)
     }
 
-    await expect(resolveStoredAuth({host: 'api.heroku.com', service: ''})).to.be.rejectedWith(TypeError)
+    await expect(resolveStoredAuth({host: 'api.heroku.com', service: ''})).rejects.toThrow(TypeError)
   })
 
   describe('with the default storage', function () {
@@ -253,7 +252,7 @@ describe('resolveStoredAuth', function () {
 
       const result = await resolveStoredAuth({dataDir, host: STAGING_HOST})
 
-      expect(nativeGetAuth.calledOnceWithExactly('staging@example.com', STAGING_SERVICE)).to.be.true
+      expect(nativeGetAuth.calledOnceWithExactly('staging@example.com', STAGING_SERVICE)).toBe(true)
       expect(result).to.deep.equal({
         account: 'staging@example.com', found: true, loginState: stagingState(), token: 'staging-token',
       })
@@ -266,7 +265,7 @@ describe('resolveStoredAuth', function () {
 
       const result = await resolveStoredAuth({dataDir, host: STAGING_HOST})
 
-      expect(netrcGetAuth.calledOnceWithExactly(STAGING_HOST)).to.be.true
+      expect(netrcGetAuth.calledOnceWithExactly(STAGING_HOST)).toBe(true)
       expect(result).to.deep.equal({
         account: 'staging@example.com', found: true, loginState: stagingState(), token: 'netrc-token',
       })
@@ -294,7 +293,7 @@ describe('resolveStoredAuth', function () {
 
       const result = await resolveStoredAuth({dataDir, host: 'api.heroku.com'})
 
-      expect(netrcGetAuth.calledOnceWithExactly('api.heroku.com')).to.be.true
+      expect(netrcGetAuth.calledOnceWithExactly('api.heroku.com')).toBe(true)
       expect(result).to.deep.equal({
         account: 'netrc@example.com', found: true, loginState: {consulted: false}, token: 'netrc-token',
       })
@@ -306,7 +305,7 @@ describe('resolveStoredAuth', function () {
 
       await resolveStoredAuth({host: 'API.Heroku.com:443'})
 
-      expect(netrcGetAuth.calledOnceWithExactly('api.heroku.com')).to.be.true
+      expect(netrcGetAuth.calledOnceWithExactly('api.heroku.com')).toBe(true)
     })
   })
 

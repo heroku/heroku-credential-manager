@@ -1,9 +1,10 @@
-import {expect, use} from 'chai'
-import chaiAsPromised from 'chai-as-promised'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import {join} from 'node:path'
 import sinon from 'sinon'
+import {
+  describe, expect, it,
+} from 'vitest'
 
 import type {
   FetchLike,
@@ -27,9 +28,7 @@ import {
 } from '../../src/index.js'
 import {Login, LoginCancelledError, LoginRequestError} from '../../src/login/index.js'
 
-/* eslint-disable camelcase, max-lines, mocha/max-top-level-suites, no-await-in-loop, unicorn/consistent-function-scoping */
-
-use(chaiAsPromised)
+/* eslint-disable camelcase, max-lines, no-await-in-loop, unicorn/consistent-function-scoping */
 
 type ApiRequest = {method: 'DELETE' | 'GET', options?: HerokuApiRequestOptions, path: string}
 type FetchRequest = {
@@ -268,17 +267,17 @@ describe('Login', function () {
         storage: storage({saveAuth}),
       })
 
-      await expect(login.login()).to.be.rejectedWith('Cannot log in with HEROKU_API_KEY set')
-      expect(method.notCalled).to.be.true
-      expect(saveAuth.notCalled).to.be.true
+      await expect(login.login()).rejects.toThrow('Cannot log in with HEROKU_API_KEY set')
+      expect(method.notCalled).toBe(true)
+      expect(saveAuth.notCalled).toBe(true)
       expect(fetch.requests).to.deep.equal([])
     })
 
     it('refuses expiration longer than thirty days before mutation', async function () {
       const saveAuth = sinon.stub().resolves()
       const {fetch, login} = loginFixture({storage: storage({saveAuth})})
-      await expect(login.login({expiresIn: 60 * 60 * 24 * 31})).to.be.rejectedWith('Cannot set an expiration longer than thirty days')
-      expect(saveAuth.notCalled).to.be.true
+      await expect(login.login({expiresIn: 60 * 60 * 24 * 31})).rejects.toThrow('Cannot set an expiration longer than thirty days')
+      expect(saveAuth.notCalled).toBe(true)
       expect(fetch.requests).to.deep.equal([])
     })
 
@@ -321,15 +320,15 @@ describe('Login', function () {
       const operation = loginFixture({prompt: prompt({loginMethod: method}), timers}).login.login()
       await Promise.resolve()
       timers.fire()
-      await expect(operation).to.be.rejectedWith('Login timed out')
-      expect(method.calledOnce).to.be.true
+      await expect(operation).rejects.toThrow('Login timed out')
+      expect(method.calledOnce).toBe(true)
     })
 
     it('rejects invalid runtime method without recursion or prompt', async function () {
       const method = sinon.stub().resolves({method: 'browser'} as LoginPromptSelection)
       const {login} = loginFixture({prompt: prompt({loginMethod: method})})
-      await expect(login.login({method: 'x' as 'browser'})).to.be.rejectedWith('Invalid login method')
-      expect(method.notCalled).to.be.true
+      await expect(login.login({method: 'x' as 'browser'})).rejects.toThrow('Invalid login method')
+      expect(method.notCalled).toBe(true)
     })
 
     it('uses only the API credential host when explicit API config has no Git host', async function () {
@@ -353,8 +352,8 @@ describe('Login', function () {
       })
       queueInteractive(fixture.fetch)
       await fixture.login.login({method: 'interactive'})
-      expect(getAuth.calledOnceWith(undefined, 'api.heroku.com', 'heroku-cli')).to.be.true
-      expect(saveAuth.calledOnceWith('jöhn@example.com', 'new-token', ['api.heroku.com', 'git.heroku.com'], 'heroku-cli')).to.be.true
+      expect(getAuth.calledOnceWith(undefined, 'api.heroku.com', 'heroku-cli')).toBe(true)
+      expect(saveAuth.calledOnceWith('jöhn@example.com', 'new-token', ['api.heroku.com', 'git.heroku.com'], 'heroku-cli')).toBe(true)
     })
 
     it('derives an isolated normalized native credential service and login state for a custom API', async function () {
@@ -371,15 +370,15 @@ describe('Login', function () {
       queueInteractive(fixture.fetch)
       await fixture.login.login({method: 'interactive'})
       const location = {dataDir: '/fixture/custom-data', service: 'heroku-cli@custom-api.example.test:8443'}
-      expect(readLoginState.calledOnceWithExactly(location)).to.be.true
-      expect(getAuth.calledOnceWith('native@example.com', 'custom-api.example.test:8443', 'heroku-cli@custom-api.example.test:8443')).to.be.true
+      expect(readLoginState.calledOnceWithExactly(location)).toBe(true)
+      expect(getAuth.calledOnceWith('native@example.com', 'custom-api.example.test:8443', 'heroku-cli@custom-api.example.test:8443')).toBe(true)
       expect(saveAuth.calledOnceWith(
         'jöhn@example.com',
         'new-token',
         ['custom-api.example.test:8443'],
         'heroku-cli@custom-api.example.test:8443',
-      )).to.be.true
-      expect(writeLoginState.calledOnceWithExactly(location, 'jöhn@example.com')).to.be.true
+      )).toBe(true)
+      expect(writeLoginState.calledOnceWithExactly(location, 'jöhn@example.com')).toBe(true)
     })
 
     it('uses an explicit credential service with its own login state', async function () {
@@ -400,10 +399,10 @@ describe('Login', function () {
       queueInteractive(fixture.fetch)
       await fixture.login.login({method: 'interactive'})
       const location = {dataDir: '/fixture/custom-data', service: 'private-heroku-cli'}
-      expect(readLoginState.calledOnceWithExactly(location)).to.be.true
-      expect(getAuth.calledOnceWith('native@example.com', 'api.heroku.com', 'private-heroku-cli')).to.be.true
-      expect(saveAuth.calledOnceWith('jöhn@example.com', 'new-token', ['api.heroku.com'], 'private-heroku-cli')).to.be.true
-      expect(writeLoginState.calledOnceWithExactly(location, 'jöhn@example.com')).to.be.true
+      expect(readLoginState.calledOnceWithExactly(location)).toBe(true)
+      expect(getAuth.calledOnceWith('native@example.com', 'api.heroku.com', 'private-heroku-cli')).toBe(true)
+      expect(saveAuth.calledOnceWith('jöhn@example.com', 'new-token', ['api.heroku.com'], 'private-heroku-cli')).toBe(true)
+      expect(writeLoginState.calledOnceWithExactly(location, 'jöhn@example.com')).toBe(true)
     })
 
     it('prefills from its own login state, not the default service state', async function () {
@@ -426,7 +425,7 @@ describe('Login', function () {
         await fixture.login.login({method: 'interactive'})
 
         expect(getAuth.firstCall.args).to.deep.equal(['staging@example.com', 'custom-api.example.test', service])
-        expect(email.calledOnceWith('staging@example.com')).to.be.true
+        expect(email.calledOnceWith('staging@example.com')).toBe(true)
         expect(await readLoginState({dataDir, service: DEFAULT_CREDENTIAL_SERVICE})).to.deep.equal({account: 'prod@example.com'})
       } finally {
         fs.rmSync(dataDir, {force: true, recursive: true})
@@ -445,9 +444,9 @@ describe('Login', function () {
       })
       queueInteractive(fixture.fetch)
       await fixture.login.login({method: 'interactive'})
-      expect(readLoginState.notCalled).to.be.true
-      expect(writeLoginState.notCalled).to.be.true
-      expect(getAuth.calledOnceWith(undefined, 'custom-api.example.test', 'heroku-cli@custom-api.example.test')).to.be.true
+      expect(readLoginState.notCalled).toBe(true)
+      expect(writeLoginState.notCalled).toBe(true)
+      expect(getAuth.calledOnceWith(undefined, 'custom-api.example.test', 'heroku-cli@custom-api.example.test')).toBe(true)
     })
 
     for (const [label, apiUrl] of [['the default', 'https://api.heroku.com'], ['a custom', 'https://custom-api.example.test']]) {
@@ -465,9 +464,9 @@ describe('Login', function () {
         const result = await fixture.login.login({method: 'interactive'})
         fixture.api.responses.push(response({}), response([], 401))
         await fixture.login.logout(result)
-        expect(readLoginState.notCalled).to.be.true
-        expect(writeLoginState.notCalled).to.be.true
-        expect(deleteLoginState.notCalled).to.be.true
+        expect(readLoginState.notCalled).toBe(true)
+        expect(writeLoginState.notCalled).toBe(true)
+        expect(deleteLoginState.notCalled).toBe(true)
       })
     }
 
@@ -538,7 +537,7 @@ describe('Login', function () {
       fixture.api.responses.push(response({email: 'browser@example.com'}))
       await fixture.login.login({method: 'browser'})
       expect(fixture.fetch.requests[0].url).to.equal('https://cli-auth.staging.heroku.com/login/auth')
-      expect(open.calledOnceWith('https://cli-auth.staging.heroku.com/browser/abc')).to.be.true
+      expect(open.calledOnceWith('https://cli-auth.staging.heroku.com/browser/abc')).toBe(true)
     })
 
     it('keeps non-default API ports for login HTTP and credential storage, and drops :443', async function () {
@@ -570,7 +569,7 @@ describe('Login', function () {
         'new-token',
         ['custom-api.example.test:8443'],
         'heroku-cli@custom-api.example.test:8443',
-      )).to.be.true
+      )).toBe(true)
     })
 
     it('accepts HTTPS and loopback HTTP endpoints', async function () {
@@ -609,7 +608,7 @@ describe('Login', function () {
         const saveAuth = sinon.stub().resolves()
         expect(() => loginFixture({config, fetch: fetch.fetch, storage: storage({saveAuth})}), JSON.stringify(unsafe)).to.throw()
         expect(fetch.requests).to.deep.equal([])
-        expect(saveAuth.notCalled).to.be.true
+        expect(saveAuth.notCalled).toBe(true)
       }
     })
 
@@ -631,7 +630,7 @@ describe('Login', function () {
           storage: storage({saveAuth}),
         })).to.throw()
         expect(fetch.requests).to.deep.equal([])
-        expect(saveAuth.notCalled).to.be.true
+        expect(saveAuth.notCalled).toBe(true)
       }
     })
 
@@ -640,7 +639,7 @@ describe('Login', function () {
       const fixture = loginFixture({browser: {open}, config: {apiUrl: 'https://api.heroku.com', ssoUrl: 'https://sso.example.test/login?source=cli#continue'}})
       fixture.api.responses.push(response({email: 'sso@example.com'}))
       await fixture.login.login({method: 'sso'})
-      expect(open.calledOnceWith('https://sso.example.test/login?source=cli#continue')).to.be.true
+      expect(open.calledOnceWith('https://sso.example.test/login?source=cli#continue')).toBe(true)
     })
 
     it('ignores HEROKU_HOST, HEROKU_API_URL, and HEROKU_GIT_HOST', async function () {
@@ -676,8 +675,8 @@ describe('Login', function () {
       })
       fetch.responses.push(response({access_token: {token: 'new-token'}, user: {email: 'new@example.com'}}))
       await login.login({method: 'interactive'})
-      expect(getAuth.calledOnceWith('previous@example.com', 'api.heroku.test')).to.be.true
-      expect(email.calledOnceWith('previous@example.com')).to.be.true
+      expect(getAuth.calledOnceWith('previous@example.com', 'api.heroku.test')).toBe(true)
+      expect(email.calledOnceWith('previous@example.com')).toBe(true)
     })
 
     it('prefills the previous account from netrc-only storage', async function () {
@@ -690,9 +689,9 @@ describe('Login', function () {
       })
       fetch.responses.push(response({access_token: {token: 'new-token'}, user: {email: 'new@example.com'}}))
       await login.login({method: 'interactive'})
-      expect(readLoginState.notCalled).to.be.true
-      expect(getAuth.calledOnceWith(undefined, 'api.heroku.test')).to.be.true
-      expect(email.calledOnceWith('netrc@example.com')).to.be.true
+      expect(readLoginState.notCalled).toBe(true)
+      expect(getAuth.calledOnceWith(undefined, 'api.heroku.test')).toBe(true)
+      expect(email.calledOnceWith('netrc@example.com')).toBe(true)
     })
 
     it('continues when previous account lookup fails', async function () {
@@ -707,7 +706,7 @@ describe('Login', function () {
       })
       fetch.responses.push(response({access_token: {token: 'new-token'}, user: {email: 'new@example.com'}}))
       await login.login({method: 'interactive'})
-      expect(email.calledOnceWith()).to.be.true
+      expect(email.calledOnceWith()).toBe(true)
     })
 
     it('prefills from login state when the stored credential lookup fails', async function () {
@@ -725,7 +724,7 @@ describe('Login', function () {
       })
       fetch.responses.push(response({access_token: {token: 'new-token'}, user: {email: 'new@example.com'}}))
       await login.login({method: 'interactive'})
-      expect(email.calledOnceWithExactly('previous@example.com')).to.be.true
+      expect(email.calledOnceWithExactly('previous@example.com')).toBe(true)
     })
 
     it('sends UTF-8 Basic auth, global scope, and defaults to 30 days', async function () {
@@ -770,7 +769,7 @@ describe('Login', function () {
         response({id: 'two_factor', message: 'code required'}, 401),
         response({id: 'two_factor', message: 'wrong code'}, 401),
       )
-      await expect(login.login({method: 'interactive'})).to.be.rejectedWith('wrong code')
+      await expect(login.login({method: 'interactive'})).rejects.toThrow('wrong code')
       expect(fetch.requests).to.have.length(2)
     })
 
@@ -877,7 +876,7 @@ describe('Login', function () {
       api.responses.push(response({email: 'browser@example.com'}))
       expect(await login.login({browser: 'firefox', method: 'browser'})).to.deep.equal({account: 'browser@example.com', token: 'browser-token'})
       expect((loginOutput as ReturnType<typeof output>).messages).to.include('https://login.heroku.test/browser/abc')
-      expect(open.calledOnceWith('https://login.heroku.test/browser/abc', {browser: 'firefox'})).to.be.true
+      expect(open.calledOnceWith('https://login.heroku.test/browser/abc', {browser: 'firefox'})).toBe(true)
       expect(fetch.requests[1].options.headers?.authorization).to.equal('Bearer temporary-token')
       expect(fetch.requests).to.have.length(2)
       expect(api.requests[0].path).to.equal('/account')
@@ -894,8 +893,8 @@ describe('Login', function () {
       )
 
       await login.login({method: 'browser'})
-      expect(apiClientForToken.calledOnceWith(operationTokenB)).to.be.true
-      expect(adapter.createApiClient.calledOnceWith({token: operationTokenB})).to.be.true
+      expect(apiClientForToken.calledOnceWith(operationTokenB)).toBe(true)
+      expect(adapter.createApiClient.calledOnceWith({token: operationTokenB})).toBe(true)
       expect(operationApi.requests.map(request => request.path)).to.deep.equal(['/account'])
       expect(adapter.api.requests).to.deep.equal([])
       expect(fetch.requests.map(request => request.options.method)).to.deep.equal(['POST', 'GET'])
@@ -940,7 +939,7 @@ describe('Login', function () {
       )
       api.responses.push(response({email: 'browser@example.com'}))
       await login.login({method: 'browser'})
-      expect(open.calledOnceWith('https://login.heroku.test/browser/abc?source=cli')).to.be.true
+      expect(open.calledOnceWith('https://login.heroku.test/browser/abc?source=cli')).toBe(true)
       expect(fetch.requests[1].url).to.equal('https://login.heroku.test/cli/abc?wait=true')
     })
 
@@ -962,7 +961,7 @@ describe('Login', function () {
           }, error => error as Error)
           expect(error.message).to.contain('must be a root-relative path')
           expect(error.message).to.not.contain('temporary-secret-token')
-          expect(open.notCalled).to.be.true
+          expect(open.notCalled).toBe(true)
           expect(fixture.fetch.requests).to.have.length(1)
           expect(loginOutput.messages.join('\n')).to.not.contain('temporary-secret-token')
           expect(loginOutput.warnings.join('\n')).to.not.contain('temporary-secret-token')
@@ -987,7 +986,7 @@ describe('Login', function () {
         api.responses.push(response({email: 'browser@example.com'}))
         await login.login({method: 'browser'})
         expect(loginOutput.messages).to.include('https://login.heroku.test/browser/abc')
-        expect(loginOutput.warnings.some(message => /manual URL|headlessly/.test(message))).to.be.true
+        expect(loginOutput.warnings.some(message => /manual URL|headlessly/.test(message))).toBe(true)
       }
     })
 
@@ -1008,12 +1007,12 @@ describe('Login', function () {
     it('does not retry 500 and rejects body errors', async function () {
       const first = loginFixture()
       first.fetch.responses.push(response({browser_url: '/browser', cli_url: '/cli', token: 'temp'}), response({message: 'bad'}, 500))
-      await expect(first.login.login({method: 'browser'})).to.be.rejectedWith('bad')
+      await expect(first.login.login({method: 'browser'})).rejects.toThrow('bad')
       expect(first.fetch.requests).to.have.length(2)
 
       const second = loginFixture()
       second.fetch.responses.push(response({browser_url: '/browser', cli_url: '/cli', token: 'temp'}), response({error: 'Denied'}))
-      await expect(second.login.login({method: 'browser'})).to.be.rejectedWith('Denied')
+      await expect(second.login.login({method: 'browser'})).rejects.toThrow('Denied')
     })
 
     it('scrubs the temporary token from successful poll response errors', async function () {
@@ -1056,7 +1055,7 @@ describe('Login', function () {
         const {api, fetch, login} = loginFixture()
         fetch.responses.push(...responses)
         if (responses.length === 3) api.responses.push(response({}))
-        await expect(login.login({method: 'browser'})).to.be.rejectedWith('Login response did not include')
+        await expect(login.login({method: 'browser'})).rejects.toThrow('Login response did not include')
       }
     })
 
@@ -1097,8 +1096,8 @@ describe('Login', function () {
       })
       api.responses.push(response({email: 'sso@example.com'}))
       await login.login({method: 'sso'})
-      expect(organization.notCalled).to.be.true
-      expect(open.calledOnceWith('https://configured.sso/login')).to.be.true
+      expect(organization.notCalled).toBe(true)
+      expect(open.calledOnceWith('https://configured.sso/login')).toBe(true)
       expect((loginOutput as ReturnType<typeof output>).messages).to.include('https://configured.sso/login')
       expect(fetch.requests).to.have.length(0)
       expect(api.requests[0].path).to.equal('/account')
@@ -1114,8 +1113,8 @@ describe('Login', function () {
       })
 
       await fixture.login.login({method: 'sso'})
-      expect(apiClientForToken.calledOnceWith(operationTokenB)).to.be.true
-      expect(adapter.createApiClient.calledOnceWith({token: operationTokenB})).to.be.true
+      expect(apiClientForToken.calledOnceWith(operationTokenB)).toBe(true)
+      expect(adapter.createApiClient.calledOnceWith({token: operationTokenB})).toBe(true)
       expect(operationApi.requests.map(request => request.path)).to.deep.equal(['/account'])
       expect(adapter.api.requests).to.deep.equal([])
       expect(fixture.fetch.requests).to.deep.equal([])
@@ -1150,17 +1149,17 @@ describe('Login', function () {
       })
       api.responses.push(response({email: 'sso@example.com'}))
       await login.login({method: 'sso'})
-      expect(organization.calledOnceWith('default-org')).to.be.true
+      expect(organization.calledOnceWith('default-org')).toBe(true)
       expect(loginOutput.messages).to.include('https://sso.heroku.com/saml/my%20org%2Fone/init?cli=true')
       expect(loginOutput.warnings).to.include('Cannot open browser. Continue with the manual URL above.')
     })
 
     it('validates non-empty SSO token and account', async function () {
       const emptyToken = loginFixture({prompt: prompt({accessToken: async () => ''})})
-      await expect(emptyToken.login.login({method: 'sso'})).to.be.rejectedWith('Access token is required')
+      await expect(emptyToken.login.login({method: 'sso'})).rejects.toThrow('Access token is required')
       const emptyAccount = loginFixture()
       emptyAccount.api.responses.push(response({email: ''}))
-      await expect(emptyAccount.login.login({method: 'sso'})).to.be.rejectedWith('Login response did not include an account email')
+      await expect(emptyAccount.login.login({method: 'sso'})).rejects.toThrow('Login response did not include an account email')
     })
 
     it('redacts the SSO access token and Bearer form from transport diagnostics', async function () {
@@ -1180,8 +1179,8 @@ describe('Login', function () {
       const {fetch, login} = loginFixture({storage: storage({hasNativeStorage: () => true, saveAuth, writeLoginState})})
       queueInteractive(fetch, 'saved@example.com', 'saved-token')
       expect(await login.login({method: 'interactive'})).to.deep.equal({account: 'saved@example.com', token: 'saved-token'})
-      expect(saveAuth.calledOnceWith('saved@example.com', 'saved-token', ['api.heroku.test', 'git.heroku.test'])).to.be.true
-      expect(writeLoginState.calledOnceWithExactly({dataDir: '/fixture/data', service: DEFAULT_CREDENTIAL_SERVICE}, 'saved@example.com')).to.be.true
+      expect(saveAuth.calledOnceWith('saved@example.com', 'saved-token', ['api.heroku.test', 'git.heroku.test'])).toBe(true)
+      expect(writeLoginState.calledOnceWithExactly({dataDir: '/fixture/data', service: DEFAULT_CREDENTIAL_SERVICE}, 'saved@example.com')).toBe(true)
     })
 
     it('projects saveAuth and writeLoginState failures without exposing auth or adapter metadata', async function () {
@@ -1219,7 +1218,7 @@ describe('Login', function () {
         expect(error.cause).to.equal(undefined)
         expect(error).to.not.have.any.keys('body', 'errors', 'request', 'response')
         expectSafeErrorSurface(error, [account, token, authorization, combinedCredential])
-        if (failingOperation === 'saveAuth') expect(writeLoginState.notCalled).to.be.true
+        if (failingOperation === 'saveAuth') expect(writeLoginState.notCalled).toBe(true)
       }
     })
 
@@ -1249,8 +1248,8 @@ describe('Login', function () {
       const {api, fetch, login} = loginFixture({storage: storage({hasNativeStorage: () => false, writeLoginState})})
       queueInteractive(fetch)
       await login.login({method: 'interactive'})
-      expect(writeLoginState.notCalled).to.be.true
-      expect(api.requests.some(request => request.method === 'DELETE')).to.be.false
+      expect(writeLoginState.notCalled).toBe(true)
+      expect(api.requests.some(request => request.method === 'DELETE')).toBe(false)
     })
   })
 
@@ -1288,10 +1287,10 @@ describe('Login', function () {
       ])
       const pendingFetches = fetches.filter(request => !request.settled)
       expect(pendingFetches).to.have.length(1)
-      expect(pendingFetches.every(request => !request.signal.aborted)).to.be.true
+      expect(pendingFetches.every(request => !request.signal.aborted)).toBe(true)
       timers.fire()
-      await expect(operation).to.be.rejectedWith('Login timed out')
-      expect(pendingFetches.every(request => request.signal.aborted)).to.be.true
+      await expect(operation).rejects.toThrow('Login timed out')
+      expect(pendingFetches.every(request => request.signal.aborted)).toBe(true)
       expect(pendingFetches.map(request => request.signal.reason?.message)).to.deep.equal(['Login timed out'])
     })
 
@@ -1302,7 +1301,7 @@ describe('Login', function () {
       const login = loginFixture({fetch: hangingFetch, progress: loginProgress, timers}).login.login({method: 'browser'})
       await Promise.resolve()
       timers.fire()
-      await expect(login).to.be.rejectedWith('Login timed out')
+      await expect(login).rejects.toThrow('Login timed out')
       expect(timers.cleared).to.equal(1)
       expect(loginProgress.stops).to.equal(1)
     })
@@ -1323,10 +1322,10 @@ describe('Login', function () {
         settled = true
       }).catch(() => {})
       await Promise.resolve()
-      expect(settled).to.be.false
+      expect(settled).toBe(false)
       resolveSave()
-      await expect(operation).to.eventually.deep.equal({account: 'jöhn@example.com', token: 'new-token'})
-      expect(saveAuth.calledOnce).to.be.true
+      await expect(operation).resolves.toEqual({account: 'jöhn@example.com', token: 'new-token'})
+      expect(saveAuth.calledOnce).toBe(true)
       expect(timers.pending).to.equal(0)
     })
 
@@ -1343,8 +1342,8 @@ describe('Login', function () {
       while (saveAuth.notCalled) await Promise.resolve()
       timers.fire()
       rejectSave(new Error('save failed'))
-      await expect(operation).to.be.rejectedWith('save failed')
-      expect(writeLoginState.notCalled).to.be.true
+      await expect(operation).rejects.toThrow('save failed')
+      expect(writeLoginState.notCalled).toBe(true)
       expect(timers.pending).to.equal(0)
     })
 
@@ -1355,14 +1354,14 @@ describe('Login', function () {
       const operation = loginFixture({fetch: hangingFetch, storage: storage({saveAuth}), timers}).login.login({method: 'browser'})
       await Promise.resolve()
       timers.fire()
-      await expect(operation).to.be.rejectedWith('Login timed out')
-      expect(saveAuth.notCalled).to.be.true
+      await expect(operation).rejects.toThrow('Login timed out')
+      expect(saveAuth.notCalled).toBe(true)
     })
 
     it('stops progress and clears timeout on ordinary failures', async function () {
       const fixture = loginFixture()
       fixture.fetch.responses.push(response({message: 'failed'}, 400))
-      await expect(fixture.login.login({method: 'browser'})).to.be.rejectedWith('failed')
+      await expect(fixture.login.login({method: 'browser'})).rejects.toThrow('failed')
       expect((fixture.timers as ReturnType<typeof fakeTimers>).cleared).to.equal(1)
       expect((fixture.progress as ReturnType<typeof progress>).stops).to.equal(1)
     })
@@ -1388,11 +1387,11 @@ describe('Login logout', function () {
         deleteLoginState, getAuth, readLoginState, removeAuth,
       })
       const logout = fixture.login.logout as unknown as (value?: unknown) => Promise<void>
-      await expect(logout.call(fixture.login, invalidEntry)).to.be.rejectedWith('A valid auth entry is required')
-      expect(getAuth.notCalled).to.be.true
-      expect(readLoginState.notCalled).to.be.true
-      expect(removeAuth.notCalled).to.be.true
-      expect(deleteLoginState.notCalled).to.be.true
+      await expect(logout.call(fixture.login, invalidEntry)).rejects.toThrow('A valid auth entry is required')
+      expect(getAuth.notCalled).toBe(true)
+      expect(readLoginState.notCalled).toBe(true)
+      expect(removeAuth.notCalled).toBe(true)
+      expect(deleteLoginState.notCalled).toBe(true)
       expect(fixture.api.requests).to.deep.equal([])
     }
   })
@@ -1402,8 +1401,8 @@ describe('Login logout', function () {
     const readLoginState = sinon.stub().rejects(new Error('must not read state'))
     const fixture = logoutFixture([response({}), response([], 401)], {getAuth, readLoginState})
     await fixture.login.logout(entry)
-    expect(getAuth.notCalled).to.be.true
-    expect(readLoginState.notCalled).to.be.true
+    expect(getAuth.notCalled).toBe(true)
+    expect(readLoginState.notCalled).toBe(true)
   })
 
   it('runs session and authorization-list requests in parallel with one explicit token and operation signal', async function () {
@@ -1423,8 +1422,8 @@ describe('Login logout', function () {
     const fixture = loginFixture({apiClientForToken})
 
     await fixture.login.logout({account: entry.account, token: operationTokenB})
-    expect(apiClientForToken.calledOnceWith(operationTokenB)).to.be.true
-    expect(adapter.createApiClient.calledOnceWith({token: operationTokenB})).to.be.true
+    expect(apiClientForToken.calledOnceWith(operationTokenB)).toBe(true)
+    expect(adapter.createApiClient.calledOnceWith({token: operationTokenB})).toBe(true)
     expect(operationApi.requests.map(request => [request.method, request.path])).to.have.deep.members([
       ['DELETE', '/oauth/sessions/~'],
       ['GET', '/oauth/authorizations'],
@@ -1469,11 +1468,11 @@ describe('Login logout', function () {
     const operation = fixture.login.logout(entry)
     await Promise.resolve()
     expect(requests).to.have.length(2)
-    expect(requests.every(request => request.options?.timeoutMs === 654)).to.be.true
+    expect(requests.every(request => request.options?.timeoutMs === 654)).toBe(true)
     expect(requests[0].options?.signal).to.equal(requests[1].options?.signal)
     timers.fire()
-    await expect(operation).to.be.rejectedWith('Logout timed out')
-    expect(requests.every(request => request.options?.signal?.aborted)).to.be.true
+    await expect(operation).rejects.toThrow('Logout timed out')
+    expect(requests.every(request => request.options?.signal?.aborted)).toBe(true)
     expect(requests.map(request => request.options?.signal?.reason?.message)).to.deep.equal(['Logout timed out', 'Logout timed out'])
   })
 
@@ -1491,7 +1490,7 @@ describe('Login logout', function () {
       [response({}), response({id: 'not_found', resource: 'authorization'}, 404)],
     ]) {
       const fixture = logoutFixture(responses)
-      await expect(fixture.login.logout(entry)).to.be.rejectedWith(LoginRequestError)
+      await expect(fixture.login.logout(entry)).rejects.toThrow(LoginRequestError)
     }
   })
 
@@ -1581,10 +1580,10 @@ describe('Login logout', function () {
     const fixture = loginFixture({apiClientForToken: () => api})
     const operation = fixture.login.logout(entry)
     while (requests.length < 3) await Promise.resolve()
-    expect(requests.some(request => request.path.endsWith('/first') && request.method === 'DELETE')).to.be.false
+    expect(requests.some(request => request.path.endsWith('/first') && request.method === 'DELETE')).toBe(false)
     resolveSecondPage(response({not: 'a list'}))
-    await expect(operation).to.be.rejectedWith('authorization list')
-    expect(requests.some(request => request.path.endsWith('/first') && request.method === 'DELETE')).to.be.false
+    await expect(operation).rejects.toThrow('authorization list')
+    expect(requests.some(request => request.path.endsWith('/first') && request.method === 'DELETE')).toBe(false)
   })
 
   it('rejects incomplete authorization enumeration when a later page returns 401 without deleting an authorization', async function () {
@@ -1596,10 +1595,10 @@ describe('Login logout', function () {
       response({}, 401),
     ], {deleteLoginState, removeAuth})
 
-    await expect(fixture.login.logout(entry)).to.be.rejectedWith('Remote authorization revocation may be incomplete because the authorization list could not be fully enumerated')
-    expect(removeAuth.calledOnce).to.be.true
-    expect(deleteLoginState.calledOnce).to.be.true
-    expect(fixture.api.requests.some(request => request.path.includes('/oauth/authorizations/') && request.method === 'DELETE')).to.be.false
+    await expect(fixture.login.logout(entry)).rejects.toThrow('Remote authorization revocation may be incomplete because the authorization list could not be fully enumerated')
+    expect(removeAuth.calledOnce).toBe(true)
+    expect(deleteLoginState.calledOnce).toBe(true)
+    expect(fixture.api.requests.some(request => request.path.includes('/oauth/authorizations/') && request.method === 'DELETE')).toBe(false)
   })
 
   it('rejects unsafe authorization pagination before deletion', async function () {
@@ -1610,16 +1609,16 @@ describe('Login logout', function () {
     ]
     for (const pages of scenarios) {
       const fixture = logoutFixture([response({}), ...pages])
-      await expect(fixture.login.logout(entry)).to.be.rejectedWith('authorization pagination')
-      expect(fixture.api.requests.some(request => request.path.includes('/oauth/authorizations/') && request.method === 'DELETE')).to.be.false
+      await expect(fixture.login.logout(entry)).rejects.toThrow('authorization pagination')
+      expect(fixture.api.requests.some(request => request.path.includes('/oauth/authorizations/') && request.method === 'DELETE')).toBe(false)
     }
   })
 
   it('limits authorization pagination to 500 pages', async function () {
     const pages = Array.from({length: 500}, (_, index) => response([], 206, {'Next-Range': `page-${index + 1}`}))
     const fixture = logoutFixture([response({}), ...pages])
-    await expect(fixture.login.logout(entry)).to.be.rejectedWith('exceeded 500 pages')
-    expect(fixture.api.requests.some(request => request.path.includes('/oauth/authorizations/') && request.method === 'DELETE')).to.be.false
+    await expect(fixture.login.logout(entry)).rejects.toThrow('exceeded 500 pages')
+    expect(fixture.api.requests.some(request => request.path.includes('/oauth/authorizations/') && request.method === 'DELETE')).toBe(false)
   })
 
   it('protects a matching default authorization and accepts only its exact expected 404', async function () {
@@ -1645,8 +1644,8 @@ describe('Login logout', function () {
       const fixture = logoutFixture([
         response({}), response([{access_token: {token: entry.token}, id: 'matching'}]), response(body, 404),
       ])
-      await expect(fixture.login.logout(entry)).to.be.rejectedWith(LoginRequestError)
-      expect(fixture.api.requests.some(request => request.path.endsWith('/matching'))).to.be.false
+      await expect(fixture.login.logout(entry)).rejects.toThrow(LoginRequestError)
+      expect(fixture.api.requests.some(request => request.path.endsWith('/matching'))).toBe(false)
     }
   })
 
@@ -1656,10 +1655,10 @@ describe('Login logout', function () {
     const fixture = logoutFixture([
       response({}), response([{access_token: {token: entry.token}, id: 'matching'}]), response({}, 401),
     ], {deleteLoginState, removeAuth})
-    await expect(fixture.login.logout(entry)).to.be.rejectedWith('Remote authorization revocation may be incomplete')
-    expect(removeAuth.calledOnce).to.be.true
-    expect(deleteLoginState.calledOnce).to.be.true
-    expect(fixture.api.requests.some(request => request.path.endsWith('/matching'))).to.be.false
+    await expect(fixture.login.logout(entry)).rejects.toThrow('Remote authorization revocation may be incomplete')
+    expect(removeAuth.calledOnce).toBe(true)
+    expect(deleteLoginState.calledOnce).toBe(true)
+    expect(fixture.api.requests.some(request => request.path.endsWith('/matching'))).toBe(false)
   })
 
   it('rejects malformed successful default authorization responses before deletion', async function () {
@@ -1667,8 +1666,8 @@ describe('Login logout', function () {
       const fixture = logoutFixture([
         response({}), response([{access_token: {token: entry.token}, id: 'matching'}]), response(body),
       ])
-      await expect(fixture.login.logout(entry)).to.be.rejectedWith('default authorization token')
-      expect(fixture.api.requests.some(request => request.path.endsWith('/matching'))).to.be.false
+      await expect(fixture.login.logout(entry)).rejects.toThrow('default authorization token')
+      expect(fixture.api.requests.some(request => request.path.endsWith('/matching'))).toBe(false)
     }
   })
 
@@ -1677,7 +1676,7 @@ describe('Login logout', function () {
       response({}), response([{access_token: {token: entry.token}, id: 'matching'}]), response({access_token: {token: '**********'}}),
     ])
     await fixture.login.logout(entry)
-    expect(fixture.api.requests.some(request => request.path.endsWith('/matching'))).to.be.false
+    expect(fixture.api.requests.some(request => request.path.endsWith('/matching'))).toBe(false)
   })
 
   it('rejects invalid default token masks before authorization deletion', async function () {
@@ -1693,8 +1692,8 @@ describe('Login logout', function () {
         response([{access_token: {token: entry.token}, id: 'matching'}]),
         response({access_token: {token: defaultToken}}),
       ])
-      await expect(fixture.login.logout(entry)).to.be.rejectedWith('default authorization token mask')
-      expect(fixture.api.requests.some(request => request.path.endsWith('/matching'))).to.be.false
+      await expect(fixture.login.logout(entry)).rejects.toThrow('default authorization token mask')
+      expect(fixture.api.requests.some(request => request.path.endsWith('/matching'))).toBe(false)
     }
   })
 
@@ -1773,7 +1772,7 @@ describe('Login logout', function () {
         response({access_token: {token: 'default'}}),
       ])
       await fixture.login.logout(shortEntry)
-      expect(fixture.api.requests.some(request => request.path.endsWith('/short-match'))).to.be.false
+      expect(fixture.api.requests.some(request => request.path.endsWith('/short-match'))).toBe(false)
     }
   })
 
@@ -1784,8 +1783,8 @@ describe('Login logout', function () {
       response([{access_token: {token: shortEntry.token}, id: 'matching'}]),
       response({access_token: {token: 'prefix**********suffix'}}),
     ])
-    await expect(fixture.login.logout(shortEntry)).to.be.rejectedWith('default authorization token mask')
-    expect(fixture.api.requests.some(request => request.path.endsWith('/matching'))).to.be.false
+    await expect(fixture.login.logout(shortEntry)).rejects.toThrow('default authorization token mask')
+    expect(fixture.api.requests.some(request => request.path.endsWith('/matching'))).toBe(false)
   })
 
   it('retains non-401 authorization deletion errors', async function () {
@@ -1795,7 +1794,7 @@ describe('Login logout', function () {
       response({access_token: {token: 'default'}}),
       response({message: 'delete failed'}, 500),
     ])
-    await expect(fixture.login.logout(entry)).to.be.rejectedWith('delete failed')
+    await expect(fixture.login.logout(entry)).rejects.toThrow('delete failed')
   })
 
   it('rejects multiple distinct redacted matches before deletion', async function () {
@@ -1807,8 +1806,8 @@ describe('Login logout', function () {
       ]),
       response({access_token: {token: 'default'}}),
     ])
-    await expect(fixture.login.logout(entry)).to.be.rejectedWith('multiple redacted authorizations')
-    expect(fixture.api.requests.some(request => request.path.endsWith('/one') || request.path.endsWith('/two'))).to.be.false
+    await expect(fixture.login.logout(entry)).rejects.toThrow('multiple redacted authorizations')
+    expect(fixture.api.requests.some(request => request.path.endsWith('/one') || request.path.endsWith('/two'))).toBe(false)
   })
 
   it('rejects multiple prefix-only or mixed inferred IDs before deletion', async function () {
@@ -1827,10 +1826,10 @@ describe('Login logout', function () {
         response(authorizations),
         response({access_token: {token: 'default'}}),
       ])
-      await expect(fixture.login.logout(entry)).to.be.rejectedWith('multiple redacted authorizations')
+      await expect(fixture.login.logout(entry)).rejects.toThrow('multiple redacted authorizations')
       expect(fixture.api.requests.some(request => [
         '/one', '/two', '/prefix-only', '/prefix-and-suffix',
-      ].some(suffix => request.path.endsWith(suffix)))).to.be.false
+      ].some(suffix => request.path.endsWith(suffix)))).toBe(false)
     }
   })
 
@@ -1841,8 +1840,8 @@ describe('Login logout', function () {
         response([{access_token: {token: entry.token}, id}, {access_token: {token: entry.token}, id: 'valid'}]),
         response({access_token: {token: 'default'}}),
       ])
-      await expect(fixture.login.logout(entry)).to.be.rejectedWith('matching authorization ID')
-      expect(fixture.api.requests.some(request => request.path.endsWith('/valid'))).to.be.false
+      await expect(fixture.login.logout(entry)).rejects.toThrow('matching authorization ID')
+      expect(fixture.api.requests.some(request => request.path.endsWith('/valid'))).toBe(false)
     }
   })
 
@@ -1889,8 +1888,8 @@ describe('Login logout', function () {
     await fixture.login.login({method: 'interactive'})
     fixture.api.responses.push(response({}), response([], 401))
     await fixture.login.logout(entry)
-    expect(saveAuth.calledOnceWith(entry.account, entry.token, ['same.heroku.test'])).to.be.true
-    expect(removeAuth.calledOnceWith(entry.account, ['same.heroku.test'])).to.be.true
+    expect(saveAuth.calledOnceWith(entry.account, entry.token, ['same.heroku.test'])).toBe(true)
+    expect(removeAuth.calledOnceWith(entry.account, ['same.heroku.test'])).toBe(true)
   })
 
   it('forwards the credential service and expected token to conditional local cleanup', async function () {
@@ -1909,7 +1908,7 @@ describe('Login logout', function () {
       ['custom-api.example.test:8443'],
       'custom-service',
       entry.token,
-    )).to.be.true
+    )).toBe(true)
   })
 
   it('deletes only its own login state for an isolated credential service', async function () {
@@ -1923,7 +1922,7 @@ describe('Login logout', function () {
     })
     fixture.api.responses.push(response({}), response([], 401))
     await fixture.login.logout(entry)
-    expect(deleteLoginState.calledOnceWithExactly({dataDir: '/fixture/custom-data', service: 'heroku-cli@custom-api.example.test'})).to.be.true
+    expect(deleteLoginState.calledOnceWithExactly({dataDir: '/fixture/custom-data', service: 'heroku-cli@custom-api.example.test'})).toBe(true)
   })
 
   it('deletes the default service login state on logout', async function () {
@@ -1931,7 +1930,7 @@ describe('Login logout', function () {
     const fixture = loginFixture({storage: storage({deleteLoginState})})
     fixture.api.responses.push(response({}), response([], 401))
     await fixture.login.logout(entry)
-    expect(deleteLoginState.calledOnceWithExactly({dataDir: '/fixture/data', service: DEFAULT_CREDENTIAL_SERVICE})).to.be.true
+    expect(deleteLoginState.calledOnceWithExactly({dataDir: '/fixture/data', service: DEFAULT_CREDENTIAL_SERVICE})).toBe(true)
   })
 
   it('starts local cleanup immediately and settles hanging remote requests after the logout timeout', async function () {
@@ -1943,10 +1942,10 @@ describe('Login logout', function () {
     api.get = async () => new Promise(() => {})
     const fixture = loginFixture({apiClientForToken: () => api, storage: storage({deleteLoginState, removeAuth}), timers})
     const operation = fixture.login.logout(entry)
-    expect(removeAuth.calledOnce).to.be.true
-    expect(deleteLoginState.calledOnce).to.be.true
+    expect(removeAuth.calledOnce).toBe(true)
+    expect(deleteLoginState.calledOnce).toBe(true)
     timers.fire()
-    await expect(operation).to.be.rejectedWith('Logout timed out')
+    await expect(operation).rejects.toThrow('Logout timed out')
     expect(timers.cleared).to.equal(1)
     expect(timers.pending).to.equal(0)
   })
@@ -1982,10 +1981,10 @@ describe('Login logout', function () {
       setImmediate(resolve)
     })
 
-    expect(requests.every(request => request.options?.signal?.aborted)).to.be.true
-    expect(settled).to.be.false
+    expect(requests.every(request => request.options?.signal?.aborted)).toBe(true)
+    expect(settled).toBe(false)
     resolveLocalCleanup()
-    await expect(operation).to.be.rejectedWith('Logout timed out')
+    await expect(operation).rejects.toThrow('Logout timed out')
   })
 
   it('preserves local cleanup failure precedence after the remote timeout', async function () {
@@ -2001,16 +2000,16 @@ describe('Login logout', function () {
     await Promise.resolve()
     timers.fire()
     rejectLocalCleanup(new Error('local failed'))
-    await expect(operation).to.be.rejectedWith('local failed')
+    await expect(operation).rejects.toThrow('local failed')
   })
 
   it('attempts local cleanup and then surfaces unexpected remote errors', async function () {
     const removeAuth = sinon.stub().resolves()
     const deleteLoginState = sinon.stub().resolves()
     const fixture = logoutFixture([response({message: 'remote failed'}, 500), response([], 401)], {deleteLoginState, removeAuth})
-    await expect(fixture.login.logout(entry)).to.be.rejectedWith('remote failed')
-    expect(removeAuth.calledOnce).to.be.true
-    expect(deleteLoginState.calledOnce).to.be.true
+    await expect(fixture.login.logout(entry)).rejects.toThrow('remote failed')
+    expect(removeAuth.calledOnce).toBe(true)
+    expect(deleteLoginState.calledOnce).toBe(true)
   })
 
   it('gives deterministic precedence to local cleanup failure over remote failure', async function () {
@@ -2024,8 +2023,8 @@ describe('Login logout', function () {
         },
       },
     )
-    await expect(fixture.login.logout(entry)).to.be.rejectedWith('local failed')
-    expect(deleteLoginState.calledOnce).to.be.true
+    await expect(fixture.login.logout(entry)).rejects.toThrow('local failed')
+    expect(deleteLoginState.calledOnce).toBe(true)
   })
 
   it('projects removeAuth and deleteLoginState failures without exposing resolved auth or adapter metadata', async function () {
@@ -2061,10 +2060,10 @@ describe('Login logout', function () {
       expect(error.cause).to.equal(undefined)
       expect(error).to.not.have.any.keys('body', 'errors', 'request', 'response')
       expectSafeErrorSurface(error, [entry.account, entry.token, authorization, combinedCredential])
-      expect(removeAuth.calledOnce).to.be.true
-      expect(deleteLoginState.calledOnce).to.be.true
+      expect(removeAuth.calledOnce).toBe(true)
+      expect(deleteLoginState.calledOnce).toBe(true)
     }
   })
 })
 
-/* eslint-enable camelcase, max-lines, mocha/max-top-level-suites, no-await-in-loop, unicorn/consistent-function-scoping */
+/* eslint-enable camelcase, max-lines, no-await-in-loop, unicorn/consistent-function-scoping */

@@ -1,6 +1,8 @@
-import {expect} from 'chai'
 import fs from 'node:fs'
 import path from 'node:path'
+import {
+  beforeAll, describe, expect, it,
+} from 'vitest'
 
 const forbiddenRootPatterns = [
   ['account selector', /account-selector/],
@@ -33,7 +35,7 @@ function sourceFiles(directory: string): string[] {
 describe('source purity', function () {
   let sourceRoot: string
 
-  before(function () {
+  beforeAll(function () {
     sourceRoot = path.resolve('src')
   })
 
@@ -72,6 +74,6 @@ describe('source purity', function () {
   })
 
   it('has no account-selector source file', function () {
-    expect(fs.existsSync(path.join(sourceRoot, 'lib', 'account-selector.ts'))).to.be.false
+    expect(fs.existsSync(path.join(sourceRoot, 'lib', 'account-selector.ts'))).toBe(false)
   })
 })

@@ -1,4 +1,7 @@
-import {expect} from 'chai'
+
+import {
+  describe, expect, it,
+} from 'vitest'
 
 import {credentialServiceForHost, DEFAULT_API_HOST, DEFAULT_CREDENTIAL_SERVICE} from '../../src/lib/credential-service.js'
 

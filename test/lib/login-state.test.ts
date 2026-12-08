@@ -1,9 +1,11 @@
-import {expect} from 'chai'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import {basename, join} from 'node:path'
 import sinon from 'sinon'
+import {
+  afterEach, beforeEach, describe, expect, it,
+} from 'vitest'
 
 import {DEFAULT_CREDENTIAL_SERVICE} from '../../src/lib/credential-service.js'
 import {
@@ -31,7 +33,7 @@ describe('login-state', function () {
 
   describe('readLoginState', function () {
     it('returns undefined when file does not exist', async function () {
-      expect(await readLoginState(defaultAt(tmpDir))).to.be.undefined
+      expect(await readLoginState(defaultAt(tmpDir))).toBeUndefined()
     })
 
     it('reads a valid login state file', async function () {
@@ -42,22 +44,22 @@ describe('login-state', function () {
 
     it('returns undefined for malformed JSON', async function () {
       fs.writeFileSync(join(tmpDir, 'login.json'), 'not json')
-      expect(await readLoginState(defaultAt(tmpDir))).to.be.undefined
+      expect(await readLoginState(defaultAt(tmpDir))).toBeUndefined()
     })
 
     it('returns undefined when account field is missing', async function () {
       fs.writeFileSync(join(tmpDir, 'login.json'), JSON.stringify({other: 'field'}))
-      expect(await readLoginState(defaultAt(tmpDir))).to.be.undefined
+      expect(await readLoginState(defaultAt(tmpDir))).toBeUndefined()
     })
 
     it('returns undefined when account is empty string', async function () {
       fs.writeFileSync(join(tmpDir, 'login.json'), JSON.stringify({account: ''}))
-      expect(await readLoginState(defaultAt(tmpDir))).to.be.undefined
+      expect(await readLoginState(defaultAt(tmpDir))).toBeUndefined()
     })
 
     it('returns undefined when account is not a string', async function () {
       fs.writeFileSync(join(tmpDir, 'login.json'), JSON.stringify({account: 123}))
-      expect(await readLoginState(defaultAt(tmpDir))).to.be.undefined
+      expect(await readLoginState(defaultAt(tmpDir))).toBeUndefined()
     })
 
     it('trims the account, and returns undefined for a blank one', async function () {
@@ -65,7 +67,7 @@ describe('login-state', function () {
       expect(await readLoginState(defaultAt(tmpDir))).to.deep.equal({account: 'user@example.com'})
 
       fs.writeFileSync(join(tmpDir, 'login.json'), JSON.stringify({account: ' \t '}))
-      expect(await readLoginState(defaultAt(tmpDir))).to.be.undefined
+      expect(await readLoginState(defaultAt(tmpDir))).toBeUndefined()
     })
   })
 
@@ -83,8 +85,8 @@ describe('login-state', function () {
       expect(content).to.deep.equal({account: 'user@example.com'})
     })
 
-    it('creates the directory with 0o700 permissions on non-Windows', async function () {
-      if (process.platform === 'win32') this.skip()
+    it('creates the directory with 0o700 permissions on non-Windows', async function ({skip}) {
+      if (process.platform === 'win32') skip()
       const nestedDir = join(tmpDir, 'private')
       await writeLoginState(defaultAt(nestedDir), 'user@example.com')
       const stats = fs.statSync(nestedDir)
@@ -108,16 +110,16 @@ describe('login-state', function () {
       expect(content).to.deep.equal({account: 'new@example.com'})
     })
 
-    it('sets file permissions to 0o600 on non-Windows', async function () {
-      if (process.platform === 'win32') this.skip()
+    it('sets file permissions to 0o600 on non-Windows', async function ({skip}) {
+      if (process.platform === 'win32') skip()
       await writeLoginState(defaultAt(tmpDir), 'user@example.com')
       const stats = fs.statSync(join(tmpDir, 'login.json'))
       // eslint-disable-next-line no-bitwise
       expect(stats.mode & 0o777).to.equal(0o600)
     })
 
-    it('tightens permissions on an existing directory and file on non-Windows', async function () {
-      if (process.platform === 'win32') this.skip()
+    it('tightens permissions on an existing directory and file on non-Windows', async function ({skip}) {
+      if (process.platform === 'win32') skip()
       const dataDir = join(tmpDir, 'permissive')
       const filePath = join(dataDir, 'login.json')
       fs.mkdirSync(dataDir, {mode: 0o755})
@@ -139,8 +141,8 @@ describe('login-state', function () {
       expect(raw).to.not.contain('password')
     })
 
-    it('refuses a symlinked login state file without changing its destination on non-Windows', async function () {
-      if (process.platform === 'win32') this.skip()
+    it('refuses a symlinked login state file without changing its destination on non-Windows', async function ({skip}) {
+      if (process.platform === 'win32') skip()
       const destination = join(tmpDir, 'destination.json')
       const original = JSON.stringify({account: 'original@example.com'})
       fs.writeFileSync(destination, original)
@@ -149,11 +151,11 @@ describe('login-state', function () {
       await assert.rejects(writeLoginState(defaultAt(tmpDir), 'replacement@example.com'))
 
       expect(fs.readFileSync(destination, 'utf8')).to.equal(original)
-      expect(fs.lstatSync(join(tmpDir, 'login.json')).isSymbolicLink()).to.be.true
+      expect(fs.lstatSync(join(tmpDir, 'login.json')).isSymbolicLink()).toBe(true)
     })
 
-    it('refuses a symlinked data directory without changing its destination on non-Windows', async function () {
-      if (process.platform === 'win32') this.skip()
+    it('refuses a symlinked data directory without changing its destination on non-Windows', async function ({skip}) {
+      if (process.platform === 'win32') skip()
       const destination = join(tmpDir, 'destination')
       const dataDir = join(tmpDir, 'linked-data')
       const original = JSON.stringify({account: 'original@example.com'})
@@ -164,7 +166,7 @@ describe('login-state', function () {
       await assert.rejects(writeLoginState(defaultAt(dataDir), 'replacement@example.com'))
 
       expect(fs.readFileSync(join(destination, 'login.json'), 'utf8')).to.equal(original)
-      expect(fs.lstatSync(dataDir).isSymbolicLink()).to.be.true
+      expect(fs.lstatSync(dataDir).isSymbolicLink()).toBe(true)
     })
   })
 
@@ -172,7 +174,7 @@ describe('login-state', function () {
     it('deletes the login state file', async function () {
       fs.writeFileSync(join(tmpDir, 'login.json'), JSON.stringify({account: 'user@example.com'}))
       await deleteLoginState(defaultAt(tmpDir))
-      expect(fs.existsSync(join(tmpDir, 'login.json'))).to.be.false
+      expect(fs.existsSync(join(tmpDir, 'login.json'))).toBe(false)
     })
 
     it('does not throw when file does not exist', async function () {
@@ -183,7 +185,7 @@ describe('login-state', function () {
       fs.writeFileSync(join(tmpDir, 'other.json'), 'keep')
       fs.writeFileSync(join(tmpDir, 'login.json'), JSON.stringify({account: 'user@example.com'}))
       await deleteLoginState(defaultAt(tmpDir))
-      expect(fs.existsSync(join(tmpDir, 'other.json'))).to.be.true
+      expect(fs.existsSync(join(tmpDir, 'other.json'))).toBe(true)
     })
   })
 
@@ -301,7 +303,7 @@ describe('login-state', function () {
 
     it('reads undefined for a service that has no state while the default has some', async function () {
       await writeLoginState(defaultAt(tmpDir), 'default@example.com')
-      expect(await readLoginState(at(service))).to.be.undefined
+      expect(await readLoginState(at(service))).toBeUndefined()
     })
 
     it('deletes only the requested service state', async function () {
@@ -312,18 +314,18 @@ describe('login-state', function () {
 
       await deleteLoginState(at(service))
 
-      expect(await readLoginState(at(service))).to.be.undefined
+      expect(await readLoginState(at(service))).toBeUndefined()
       expect(await readLoginState(at(other))).to.deep.equal({account: 'private@example.com'})
       expect(await readLoginState(defaultAt(tmpDir))).to.deep.equal({account: 'default@example.com'})
     })
 
     it('does not throw when deleting a service state before login-state exists', async function () {
       await deleteLoginState(at(service))
-      expect(fs.existsSync(join(tmpDir, 'login-state'))).to.be.false
+      expect(fs.existsSync(join(tmpDir, 'login-state'))).toBe(false)
     })
 
-    it('restricts the data directory, the login-state directory, and the file on non-Windows', async function () {
-      if (process.platform === 'win32') this.skip()
+    it('restricts the data directory, the login-state directory, and the file on non-Windows', async function ({skip}) {
+      if (process.platform === 'win32') skip()
       const stateDir = join(tmpDir, 'login-state')
       fs.chmodSync(tmpDir, 0o755)
       fs.mkdirSync(stateDir, {mode: 0o755})
@@ -339,8 +341,8 @@ describe('login-state', function () {
       expect(fs.statSync(loginStatePath(at(service))).mode & 0o777).to.equal(0o600)
     })
 
-    it('creates a missing data directory and login-state directory as 0700 on non-Windows', async function () {
-      if (process.platform === 'win32') this.skip()
+    it('creates a missing data directory and login-state directory as 0700 on non-Windows', async function ({skip}) {
+      if (process.platform === 'win32') skip()
       const dataDir = join(tmpDir, 'fresh')
 
       await writeLoginState({dataDir, service}, 'staging@example.com')
@@ -351,8 +353,8 @@ describe('login-state', function () {
       expect(fs.statSync(join(dataDir, 'login-state')).mode & 0o777).to.equal(0o700)
     })
 
-    it('refuses a symlinked login-state directory without changing its destination on non-Windows', async function () {
-      if (process.platform === 'win32') this.skip()
+    it('refuses a symlinked login-state directory without changing its destination on non-Windows', async function ({skip}) {
+      if (process.platform === 'win32') skip()
       const destination = join(tmpDir, 'destination')
       fs.mkdirSync(destination)
       fs.symlinkSync('destination', join(tmpDir, 'login-state'))
@@ -363,8 +365,8 @@ describe('login-state', function () {
       expect(fs.readdirSync(destination)).to.deep.equal([])
     })
 
-    it('refuses a symlinked service state file without changing its destination on non-Windows', async function () {
-      if (process.platform === 'win32') this.skip()
+    it('refuses a symlinked service state file without changing its destination on non-Windows', async function ({skip}) {
+      if (process.platform === 'win32') skip()
       const destination = join(tmpDir, 'destination.json')
       const original = JSON.stringify({account: 'original@example.com'})
       fs.writeFileSync(destination, original)
@@ -375,7 +377,7 @@ describe('login-state', function () {
 
       expect((error as NodeJS.ErrnoException).code).to.be.oneOf(['ELOOP', 'ENOTDIR'])
       expect(fs.readFileSync(destination, 'utf8')).to.equal(original)
-      expect(fs.lstatSync(loginStatePath(at(service))).isSymbolicLink()).to.be.true
+      expect(fs.lstatSync(loginStatePath(at(service))).isSymbolicLink()).toBe(true)
     })
   })
 })

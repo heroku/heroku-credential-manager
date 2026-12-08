@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import {
+  afterEach, beforeAll, beforeEach, describe, it,
+} from 'vitest'
 
 import {
   assertNativeAcceptanceEnvironment,
@@ -15,7 +18,9 @@ function expectedAuth(fixture: {account: string, token: string}) {
   return {account: fixture.account, token: fixture.token}
 }
 
-describe('credential manager Phase 1 acceptance', function () {
+const nativeAcceptanceEnabled = process.env.CI === 'true' && process.env.NATIVE_CREDENTIAL_ACCEPTANCE === 'true'
+
+describe.skipIf(!nativeAcceptanceEnabled)('credential manager Phase 1 acceptance', function () {
   let credentialManager: CredentialManager
   let fakeCredentialStore: FakeCredentialStoreSetup | undefined
   let netrcPath: string
@@ -23,9 +28,7 @@ describe('credential manager Phase 1 acceptance', function () {
   let trackedNetrcCredentials: Map<string, Set<string>>
   let fixtures: ReturnType<typeof createAcceptanceFixtures>
 
-  before(async function () {
-    if (process.env.CI !== 'true' || process.env.NATIVE_CREDENTIAL_ACCEPTANCE !== 'true') this.skip()
-
+  beforeAll(async function () {
     assertNativeAcceptanceEnvironment()
     fixtures = createAcceptanceFixtures()
     credentialManager = await import('../../src/index.js')

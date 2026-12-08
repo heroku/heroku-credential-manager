@@ -1,13 +1,11 @@
-import {expect, use} from 'chai'
-import chaiAsPromised from 'chai-as-promised'
 import fs from 'fs-extra'
 import {resolve} from 'node:path'
-
-import {type MachineToken, parse} from '../../src/lib/netrc-parser.js'
-
-use(chaiAsPromised)
+import {
+  afterEach, beforeEach, describe, expect, it,
+} from 'vitest'
 
 import {NetrcHandler} from '../../src/credential-handlers/netrc-handler.js'
+import {type MachineToken, parse} from '../../src/lib/netrc-parser.js'
 import {restoreNetrcStub, stubNetrc} from '../helpers/netrc-stub.js'
 
 describe('NetrcHandler', function () {
@@ -24,7 +22,7 @@ describe('NetrcHandler', function () {
 
     it('should error if no auth is saved for the specified host', async function () {
       const handler = new NetrcHandler()
-      await expect(handler.getAuth('fake.heroku.com')).to.be.rejectedWith('No auth found for fake.heroku.com')
+      await expect(handler.getAuth('fake.heroku.com')).rejects.toThrow('No auth found for fake.heroku.com')
     })
   })
 
@@ -32,13 +30,13 @@ describe('NetrcHandler', function () {
     it('should remove auth for a specified host', async function () {
       const handler = new NetrcHandler()
       await handler.removeAuth('api.heroku.com')
-      expect(handler.netrc.machines['api.heroku.com']).to.be.undefined
+      expect(handler.netrc.machines['api.heroku.com']).toBeUndefined()
     })
 
     it('should do nothing if no auth is saved for the specified host', async function () {
       const handler = new NetrcHandler()
       await handler.removeAuth('fake.heroku.com')
-      expect(handler.netrc.machines['fake.heroku.com']).to.be.undefined
+      expect(handler.netrc.machines['fake.heroku.com']).toBeUndefined()
     })
   })
 
@@ -56,8 +54,8 @@ describe('NetrcHandler', function () {
       handler.netrc.machines['api.heroku.com'].org = 'test'
       await handler.saveAuth({login: 'test@example.com', password: 'mypass'}, 'api.heroku.com')
       expect(handler.netrc.machines['api.heroku.com']).to.deep.equal({login: 'test@example.com', password: 'mypass'})
-      expect(handler.netrc.machines['api.heroku.com'].method).to.be.undefined
-      expect(handler.netrc.machines['api.heroku.com'].org).to.be.undefined
+      expect(handler.netrc.machines['api.heroku.com'].method).toBeUndefined()
+      expect(handler.netrc.machines['api.heroku.com'].org).toBeUndefined()
     })
 
     it('adds internal-whitespace value if _tokens array is present for specified host', async function () {
@@ -116,9 +114,9 @@ describe('NetrcHandler', function () {
         }
 
         await expect(handler.saveAuthForHosts({login: 'u@e.com', password: 'tok'}, hosts))
-          .to.be.rejectedWith(Error, 'Cannot save credentials to netrc: provide at least one valid, non-empty host')
+          .rejects.toThrow('Cannot save credentials to netrc: provide at least one valid, non-empty host')
         expect(loadCalls).to.equal(0)
-        expect(handler.netrc.machines?.['']).to.be.undefined
+        expect(handler.netrc.machines?.['']).toBeUndefined()
       })
     }
 
@@ -142,8 +140,8 @@ machine unsupplied.heroku.com login u@e.com password unsupplied-token
       await handler.removeAuthForHosts(['api.heroku.com', 'git.heroku.com', 'other.heroku.com', 'api.heroku.com'], 'u@e.com')
       expect(loadCalls).to.equal(1)
       expect(saveCalls).to.equal(1)
-      expect(handler.netrc.machines['api.heroku.com']).to.be.undefined
-      expect(handler.netrc.machines['git.heroku.com']).to.be.undefined
+      expect(handler.netrc.machines['api.heroku.com']).toBeUndefined()
+      expect(handler.netrc.machines['git.heroku.com']).toBeUndefined()
       expect(handler.netrc.machines['other.heroku.com'].login).to.equal('other@e.com')
       expect(handler.netrc.machines['unsupplied.heroku.com'].login).to.equal('u@e.com')
     })
@@ -169,7 +167,7 @@ machine missing.heroku.com password missing-login-token
       expect(saveCalls).to.equal(0)
       expect(handler.netrc.machines['different.heroku.com'].login).to.equal('other@e.com')
       expect(handler.netrc.machines['case.heroku.com'].login).to.equal('U@E.COM')
-      expect(handler.netrc.machines['missing.heroku.com'].login).to.be.undefined
+      expect(handler.netrc.machines['missing.heroku.com'].login).toBeUndefined()
     })
 
     it('removeAuthForHosts preserves a matching account with a different password', async function () {
@@ -201,7 +199,7 @@ machine missing.heroku.com password missing-login-token
 
       await handler.removeAuthForHosts(['api.heroku.com'], 'u@e.com', 'token')
       expect(saveCalls).to.equal(1)
-      expect(handler.netrc.machines['api.heroku.com']).to.be.undefined
+      expect(handler.netrc.machines['api.heroku.com']).toBeUndefined()
     })
 
     it('removeAuthForHosts supports password-only conditional removal', async function () {
@@ -215,7 +213,7 @@ machine different.heroku.com login second@e.com password newer-token
       handler.netrc.save = async () => {}
 
       await handler.removeAuthForHosts(['matching.heroku.com', 'different.heroku.com'], undefined, 'token')
-      expect(handler.netrc.machines['matching.heroku.com']).to.be.undefined
+      expect(handler.netrc.machines['matching.heroku.com']).toBeUndefined()
       expect(handler.netrc.machines['different.heroku.com']).to.deep.equal({login: 'second@e.com', password: 'newer-token'})
     })
 
@@ -228,7 +226,7 @@ machine different.heroku.com login second@e.com password newer-token
       handler.netrc.save = async () => {}
 
       await handler.removeAuthForHosts(['api.heroku.com'])
-      expect(handler.netrc.machines['api.heroku.com']).to.be.undefined
+      expect(handler.netrc.machines['api.heroku.com']).toBeUndefined()
     })
 
     for (const hosts of [[''], ['   '], ['a.com', 'bad host'], ['bad\0host']]) {
@@ -240,7 +238,7 @@ machine different.heroku.com login second@e.com password newer-token
         }
 
         await expect(handler.removeAuthForHosts(hosts, 'u@e.com'))
-          .to.be.rejectedWith(Error, 'Cannot remove credentials from netrc: provide at least one valid, non-empty host')
+          .rejects.toThrow('Cannot remove credentials from netrc: provide at least one valid, non-empty host')
         expect(loadCalls).to.equal(0)
       })
     }

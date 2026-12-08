@@ -1,4 +1,7 @@
-import {expect} from 'chai'
+
+import {
+  describe, expect, it,
+} from 'vitest'
 
 import {resolveApiEndpoint, safeHost} from '../../src/lib/api-host.js'
 

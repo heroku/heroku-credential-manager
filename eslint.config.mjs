@@ -1,12 +1,12 @@
 // ESLint 9 flat config. The shared Heroku CLI ruleset (and the oclif base it
-// extends) ships from @heroku-cli/test-utils; the mocha overlay makes a stray
+// extends) ships from @heroku-cli/test-utils; the vitest overlay makes a stray
 // `it.only` fail lint. Repo-specific relaxations follow.
 import herokuConfig from '@heroku-cli/test-utils/eslint-config'
-import mochaOverlay from '@heroku-cli/test-utils/eslint-config/mocha'
+import vitestOverlay from '@heroku-cli/test-utils/eslint-config/vitest'
 
 export default [
   ...herokuConfig,
-  ...mochaOverlay,
+  ...vitestOverlay,
   {
     files: ['**/*.ts'],
     rules: {
@@ -34,6 +34,12 @@ export default [
       // Tests use the `import sinon from 'sinon'; sinon.stub()` idiom; the rule
       // false-flags every `sinon.<member>` because sinon also has named exports.
       'import/no-named-as-default-member': 'off',
+      // These suites came from mocha, where a test that only checks it doesn't throw, or that
+      // asserts in a catch block, is the usual style. Kept as written when moving to vitest.
+      'vitest/expect-expect': 'off',
+      'vitest/no-conditional-expect': 'off',
+      // vitest's expect takes an optional failure message as its second argument.
+      'vitest/valid-expect': ['error', {maxArgs: 2}],
     },
   },
 ]

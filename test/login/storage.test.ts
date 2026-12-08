@@ -1,7 +1,9 @@
-import {expect} from 'chai'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import {join} from 'node:path'
+import {
+  afterEach, beforeEach, describe, expect, it,
+} from 'vitest'
 
 import {getNativeCredentialStore, getStorageConfig, loginStatePath} from '../../src/index.js'
 import {defaultLoginStorage} from '../../src/login/storage.js'
@@ -24,9 +26,9 @@ describe('defaultLoginStorage', function () {
     expect(defaultLoginStorage.hasNativeStorage()).to.equal(false)
   })
 
-  it('reports native storage when it is actively selected', function () {
+  it('reports native storage when it is actively selected', function ({skip}) {
     delete process.env.HEROKU_NETRC_WRITE
-    if (!getNativeCredentialStore()) this.skip()
+    if (!getNativeCredentialStore()) skip()
     expect(getStorageConfig().credentialStore).to.equal(getNativeCredentialStore())
     expect(defaultLoginStorage.hasNativeStorage()).to.equal(true)
   })
@@ -49,14 +51,14 @@ describe('defaultLoginStorage', function () {
       await defaultLoginStorage.writeLoginState(production, 'prod@example.com')
       await defaultLoginStorage.writeLoginState(staging, 'staging@example.com')
 
-      expect(fs.existsSync(loginStatePath(staging))).to.be.true
+      expect(fs.existsSync(loginStatePath(staging))).toBe(true)
       expect(JSON.parse(fs.readFileSync(join(dataDir, 'login.json'), 'utf8'))).to.deep.equal({account: 'prod@example.com'})
       expect(await defaultLoginStorage.readLoginState(staging)).to.deep.equal({account: 'staging@example.com'})
       expect(await defaultLoginStorage.readLoginState(production)).to.deep.equal({account: 'prod@example.com'})
 
       await defaultLoginStorage.deleteLoginState(staging)
 
-      expect(fs.existsSync(loginStatePath(staging))).to.be.false
+      expect(fs.existsSync(loginStatePath(staging))).toBe(false)
       expect(await defaultLoginStorage.readLoginState(production)).to.deep.equal({account: 'prod@example.com'})
     })
   })

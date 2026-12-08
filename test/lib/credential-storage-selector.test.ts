@@ -1,6 +1,8 @@
-import {expect} from 'chai'
 import childProcess from 'node:child_process'
 import sinon from 'sinon'
+import {
+  afterEach, beforeEach, describe, expect, it,
+} from 'vitest'
 
 import {CredentialStore, getNativeCredentialStore, getStorageConfig} from '../../src/lib/credential-storage-selector.js'
 
@@ -25,8 +27,8 @@ describe('credential-storage-selector', function () {
 
       const result = getStorageConfig()
 
-      expect(result.credentialStore).to.be.null
-      expect(result.useNetrc).to.be.true
+      expect(result.credentialStore).toBeNull()
+      expect(result.useNetrc).toBe(true)
     })
 
     it('should return macOS Keychain without netrc for darwin platform', function () {
@@ -35,7 +37,7 @@ describe('credential-storage-selector', function () {
       const result = getStorageConfig()
 
       expect(result.credentialStore).to.equal(CredentialStore.MacOSKeychain)
-      expect(result.useNetrc).to.be.false
+      expect(result.useNetrc).toBe(false)
     })
 
     it('should return Windows Credential Manager without netrc for win32 platform', function () {
@@ -44,7 +46,7 @@ describe('credential-storage-selector', function () {
       const result = getStorageConfig()
 
       expect(result.credentialStore).to.equal(CredentialStore.WindowsCredentialManager)
-      expect(result.useNetrc).to.be.false
+      expect(result.useNetrc).toBe(false)
     })
 
     it('should return Linux Secret Service without netrc when secret-tool is available', function () {
@@ -56,7 +58,7 @@ describe('credential-storage-selector', function () {
       const result = getStorageConfig()
 
       expect(result.credentialStore).to.equal(CredentialStore.LinuxSecretService)
-      expect(result.useNetrc).to.be.false
+      expect(result.useNetrc).toBe(false)
     })
 
     it('should return netrc-only when secret-tool is not available', function () {
@@ -67,8 +69,8 @@ describe('credential-storage-selector', function () {
 
       const result = getStorageConfig()
 
-      expect(result.credentialStore).to.be.null
-      expect(result.useNetrc).to.be.true
+      expect(result.credentialStore).toBeNull()
+      expect(result.useNetrc).toBe(true)
     })
 
     it('should return netrc-only for unsupported platforms', function () {
@@ -76,8 +78,8 @@ describe('credential-storage-selector', function () {
 
       const result = getStorageConfig()
 
-      expect(result.credentialStore).to.be.null
-      expect(result.useNetrc).to.be.true
+      expect(result.credentialStore).toBeNull()
+      expect(result.useNetrc).toBe(true)
     })
   })
 
@@ -100,7 +102,7 @@ describe('credential-storage-selector', function () {
       process.env.HEROKU_NETRC_WRITE = 'TRUE'
 
       expect(getNativeCredentialStore()).to.equal(CredentialStore.MacOSKeychain)
-      expect(getStorageConfig().credentialStore).to.be.null
+      expect(getStorageConfig().credentialStore).toBeNull()
     })
 
     it('returns Windows store on win32 regardless of HEROKU_NETRC_WRITE', function () {
@@ -123,13 +125,13 @@ describe('credential-storage-selector', function () {
       const execSyncStub = sinon.stub(childProcess, 'execSync')
       execSyncStub.throws(new Error('secret-tool not found'))
 
-      expect(getNativeCredentialStore()).to.be.null
+      expect(getNativeCredentialStore()).toBeNull()
     })
 
     it('returns null on unsupported platforms', function () {
       platformStub.value('freebsd')
 
-      expect(getNativeCredentialStore()).to.be.null
+      expect(getNativeCredentialStore()).toBeNull()
     })
   })
 })

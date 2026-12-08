@@ -23,8 +23,7 @@ const environment = {
   USERPROFILE: tempRoot,
 }
 
-const mocha = path.join(repositoryRoot, 'node_modules', 'mocha', 'bin', 'mocha.js')
-const acceptanceTest = path.join(repositoryRoot, 'test', 'acceptance', 'credential-manager.acceptance.test.ts')
+const vitest = path.join(repositoryRoot, 'node_modules', 'vitest', 'vitest.mjs')
 const keychainPath = path.join(tempRoot, 'Library', 'Keychains', 'acceptance.keychain-db')
 const keychainPassword = 'heroku-credential-manager-acceptance'
 
@@ -77,7 +76,7 @@ try {
 
   result = spawnSync(
     process.execPath,
-    ['--loader', 'ts-node/esm', mocha, '--no-config', '--reporter', 'spec', '--timeout', '30000', acceptanceTest],
+    [vitest, 'run', '--config', 'vitest.acceptance.config.ts'],
     {cwd: repositoryRoot, env: environment, stdio: 'inherit'},
   )
 } finally {

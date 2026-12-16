@@ -62,9 +62,10 @@ describe('WindowsHandler', function () {
       const expectedArgv = spawnSyncStub.args[0][1]
       for (const invocation of spawnSyncStub.args) {
         const [command, argv, options] = invocation
-        expect(command).to.equal('powershell.exe')
+        expect(command).to.match(/\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/)
         expect(argv).to.deep.equal(expectedArgv)
         expect(options.shell).to.not.equal(true)
+        expect(options.timeout).to.equal(30_000)
         expect(options.windowsHide).to.equal(true)
 
         const executableText = [command, ...argv].join(' ')
@@ -81,6 +82,56 @@ describe('WindowsHandler', function () {
       expect(spawnSyncStub.args[0][2].input).to.equal('')
       expect(spawnSyncStub.args[1][2].env.HEROKU_CREDENTIAL_ACCOUNT).to.equal('')
       expect(spawnSyncStub.args[3][2].input).to.equal(encode(token))
+    })
+
+    it('runs PowerShell from SystemRoot', function () {
+      const originalSystemRoot = process.env.SystemRoot
+      process.env.SystemRoot = String.raw`D:\Win`
+      try {
+        spawnSyncStub.returns({status: 0, stderr: '', stdout: ''})
+        handler.listAccounts('heroku-cli')
+        expect(spawnSyncStub.args[0][0]).to.equal(String.raw`D:\Win\System32\WindowsPowerShell\v1.0\powershell.exe`)
+      } finally {
+        if (originalSystemRoot === undefined) delete process.env.SystemRoot
+        else process.env.SystemRoot = originalSystemRoot
+      }
+    })
+
+    for (const [name, value] of [['unset', undefined], ['empty', ''], ['relative', String.raw`Windows`]] as const) {
+      it(`runs PowerShell from C:\\Windows when SystemRoot is ${name}`, function () {
+        const originalSystemRoot = process.env.SystemRoot
+        if (value === undefined) delete process.env.SystemRoot
+        else process.env.SystemRoot = value
+        try {
+          spawnSyncStub.returns({status: 0, stderr: '', stdout: ''})
+          handler.listAccounts('heroku-cli')
+          expect(spawnSyncStub.args[0][0]).to.equal(String.raw`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`)
+        } finally {
+          if (originalSystemRoot === undefined) delete process.env.SystemRoot
+          else process.env.SystemRoot = originalSystemRoot
+        }
+      })
+    }
+
+    it('keeps the token and password out of cmdlet and function arguments and the pipeline', function () {
+      spawnSyncStub.returns({status: 0, stderr: '', stdout: ''})
+      handler.listAccounts('heroku-cli')
+      const script = spawnSyncStub.args[0][1].at(-1)
+
+      expect(script).to.not.include('New-Object')
+      expect(script).to.include('[Windows.Security.Credentials.PasswordVault]::new()')
+      expect(script).to.include('[Windows.Security.Credentials.PasswordCredential]::new($service, $account, $token)')
+      expect(script).to.include('[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($credential.Password)))')
+      expect(script).to.include('$token = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))')
+      expect(script).to.not.match(/Convert(?:To|From)-HerokuBase64 \$(?:credential|token)/)
+    })
+
+    it('reports a PowerShell timeout', function () {
+      spawnSyncStub.returns({
+        error: Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), {code: 'ETIMEDOUT'}), signal: 'SIGTERM', status: null, stderr: '', stdout: '',
+      })
+
+      expect(() => handler.listAccounts('heroku-cli')).to.throw('Failed to list accounts in Windows Credential Manager: PowerShell did not finish within 30 seconds')
     })
 
     it('keeps the PowerShell template free of TypeScript interpolation', function () {

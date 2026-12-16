@@ -151,6 +151,7 @@ describe('acceptance utils', function () {
     const originalPath = process.env.PATH ?? ''
     const originalCwd = process.cwd()
     const originalNoDefaultCwd = process.env.NoDefaultCurrentDirectoryInExePath
+    const originalSystemRoot = process.env.SystemRoot
     const setup = setupFakeCredentialStore()
 
     setup.assertShadowed()
@@ -159,6 +160,8 @@ describe('acceptance utils', function () {
       assert.equal(process.env.PATH, setup.tmpDir)
       assert.equal(process.cwd(), setup.tmpDir)
       assert.equal(process.env.NoDefaultCurrentDirectoryInExePath, '1')
+      assert.equal(process.env.SystemRoot, setup.tmpDir)
+      assert.equal(setup.commandPath, path.join(setup.tmpDir, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'))
     }
 
     assert.equal(fs.existsSync(setup.commandPath), true)
@@ -168,6 +171,7 @@ describe('acceptance utils', function () {
     assert.equal(process.env.PATH, originalPath)
     assert.equal(process.cwd(), originalCwd)
     assert.equal(process.env.NoDefaultCurrentDirectoryInExePath, originalNoDefaultCwd)
+    assert.equal(process.env.SystemRoot, originalSystemRoot)
     assert.equal(fs.existsSync(setup.tmpDir), false)
   })
 

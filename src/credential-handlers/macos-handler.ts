@@ -24,8 +24,7 @@ interface SecurityResult {
 export class MacOSHandler {
   private readonly scrubber = new Scrubber({
     patterns: [
-      /-a\s+"[^"]*"/g, // Scrub account (-a flag)
-      /-w\s+"[^"]*"/g, // Scrub password/token (-w flag)
+      /-a\s+"(?:[^"\\]|\\.)*"/g, // Scrub account (-a flag), including escaped quotes
     ],
   })
 
@@ -200,7 +199,19 @@ export class MacOSHandler {
         throw new TypeError(`Failed to store token in macOS Keychain: ${message}`)
       }
 
-      throw new Error(`Failed to store token in macOS Keychain: ${this.scrubError(message, [auth.account, auth.service, auth.token, Buffer.from(auth.token, 'utf8').toString('hex')])}`)
+      // Also the forms given to `security -i`: the escaped account and service, and the
+      // token's hex in either letter case.
+      const hexToken = Buffer.from(auth.token, 'utf8').toString('hex')
+      const values = [
+        auth.account,
+        auth.service,
+        escapeForSecurityInteractive(auth.account),
+        escapeForSecurityInteractive(auth.service),
+        auth.token,
+        hexToken,
+        hexToken.toUpperCase(),
+      ]
+      throw new Error(`Failed to store token in macOS Keychain: ${this.scrubError(message, values)}`)
     }
   }
 
@@ -258,7 +269,12 @@ function quoteForSecurityInteractive(value: string, name: string): string {
     throw new InvalidCredentialValueError(`${name} must not contain line breaks`)
   }
 
-  return `"${value.replaceAll('\\', '\\\\').replaceAll('"', String.raw`\"`)}"`
+  return `"${escapeForSecurityInteractive(value)}"`
+}
+
+/** Escapes backslashes and double quotes the way `security -i` reads them inside double quotes. */
+function escapeForSecurityInteractive(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll('"', String.raw`\"`)
 }
 
 /**

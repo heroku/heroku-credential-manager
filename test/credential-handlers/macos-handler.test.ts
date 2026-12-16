@@ -478,7 +478,29 @@ attributes:
 
       expect(() => handler.saveAuth({account: 'test@example.com', service: 'heroku-cli', token}))
         .to.throw(Error, '[SCRUBBED]')
-        .and.satisfy((error: Error) => !error.message.includes(hex(token)))
+        .and.satisfy((error: Error) => !error.message.includes(hex(token)) && !error.message.includes(hex(token).toUpperCase()))
+    })
+
+    it('should scrub the escaped account and service from save diagnostics', function () {
+      const account = String.raw`a\b"c@example.com`
+      const service = String.raw`svc\x`
+      const escapedAccount = String.raw`a\\b\"c@example.com`
+      const escapedService = String.raw`svc\\x`
+      spawnSyncStub.returns({
+        error: undefined, status: 1, stderr: `security: account ${escapedAccount}, service ${escapedService}`, stdout: '',
+      })
+
+      expect(() => handler.saveAuth({account, service, token: 'mytoken'}))
+        .to.throw(Error, 'Failed to store token in macOS Keychain: security: account [SCRUBBED], service [SCRUBBED]')
+    })
+
+    it('should scrub an echoed -a value that contains an escaped quote', function () {
+      spawnSyncStub.returns({
+        error: undefined, status: 1, stderr: String.raw`security: bad command: add-generic-password -U -a "x\"y@other.example" -s "s"`, stdout: '',
+      })
+
+      expect(() => handler.saveAuth({account: 'test@example.com', service: 'heroku-cli', token: 'mytoken'}))
+        .to.throw(Error, 'Failed to store token in macOS Keychain: security: bad command: add-generic-password -U [SCRUBBED] -s "s"')
     })
 
     it('should scrub account, service, and token from save diagnostics', function () {

@@ -227,6 +227,9 @@ export class WindowsHandler {
         },
         input: token ? this.encodeValue(token) : '',
         stdio: ['pipe', 'pipe', 'pipe'],
+        // A caller with no console, such as a detached background process,
+        // would otherwise open a PowerShell window for each call.
+        windowsHide: true,
       },
     )
   }

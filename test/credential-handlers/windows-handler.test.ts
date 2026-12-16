@@ -65,6 +65,7 @@ describe('WindowsHandler', function () {
         expect(command).to.equal('powershell.exe')
         expect(argv).to.deep.equal(expectedArgv)
         expect(options.shell).to.not.equal(true)
+        expect(options.windowsHide).to.equal(true)
 
         const executableText = [command, ...argv].join(' ')
         expect(executableText).to.not.include(account)

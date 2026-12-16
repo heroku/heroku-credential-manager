@@ -277,13 +277,24 @@ function escapeForSecurityInteractive(value: string): string {
   return value.replaceAll('\\', '\\\\').replaceAll('"', String.raw`\"`)
 }
 
+type KeychainAttribute = 'acct' | 'svce'
+
+function keychainAttributePattern(name: KeychainAttribute): RegExp {
+  return new RegExp(`^[ \\t]*"${name}"<blob>=(?:0x([\\dA-Fa-f]+)(?:[ \\t]+".*")?[ \\t]*|"(.*)")$`, 'm')
+}
+
+const keychainAttributePatterns: Record<KeychainAttribute, RegExp> = {
+  acct: keychainAttributePattern('acct'),
+  svce: keychainAttributePattern('svce'),
+}
+
 /**
  * Reads one attribute from a `security dump-keychain` entry. Values with backslashes, control
  * characters or non-ASCII characters are printed as hex, followed on the same line by an
  * escaped string unless every byte is non-ASCII, so the hex is decoded when present.
  */
-function readKeychainAttribute(entry: string, name: string): string | undefined {
-  const match = entry.match(new RegExp(`^[ \\t]*"${name}"<blob>=(?:0x([\\dA-Fa-f]+)(?:[ \\t]+".*")?[ \\t]*|"(.*)")$`, 'm'))
+function readKeychainAttribute(entry: string, name: KeychainAttribute): string | undefined {
+  const match = entry.match(keychainAttributePatterns[name])
   if (!match) return undefined
   return match[1] === undefined ? match[2] : Buffer.from(match[1], 'hex').toString('utf8')
 }

@@ -7,6 +7,9 @@ import {NativeCredentialNotFoundError} from '../native-credential-not-found-erro
 
 class InvalidCredentialValueError extends Error {}
 
+// `security -i` reads at most 4095 bytes per line and runs the rest as another command.
+const maxSecurityInteractiveLineBytes = 4000
+
 interface SecurityResult {
   error?: Error
   signal?: NodeJS.Signals | null
@@ -111,14 +114,11 @@ export class MacOSHandler {
         // Only process generic password entries
         if (!entry.includes('class: "genp"')) continue
 
-        // Extract service name
-        const serviceMatch = entry.match(/"svce"<blob>="([^"]+)"/)
-        if (!serviceMatch || serviceMatch[1] !== service) continue
+        if (readKeychainAttribute(entry, 'svce') !== service) continue
 
-        // Extract account name
-        const accountMatch = entry.match(/"acct"<blob>="([^"]+)"/)
-        if (accountMatch) {
-          accounts.push(accountMatch[1])
+        const account = readKeychainAttribute(entry, 'acct')
+        if (account) {
+          accounts.push(account)
         }
       }
 
@@ -175,13 +175,22 @@ export class MacOSHandler {
       this.validateValue(auth.account, 'Account')
       this.validateValue(auth.service, 'Service')
       this.validateValue(auth.token, 'Token')
+      if (!auth.token) {
+        throw new InvalidCredentialValueError('Token must not be empty')
+      }
 
-      // security prompts through the controlling terminal when -w has no value, so the
-      // non-interactive CLI requires the password argument despite its process-list exposure.
+      // The add command goes to `security -i` on stdin, with the token as hex, so the token
+      // isn't in the command line and needs no quoting.
+      const token = Buffer.from(auth.token, 'utf8').toString('hex')
+      const command = `add-generic-password -U -a ${quoteForSecurityInteractive(auth.account, 'Account')} -s ${quoteForSecurityInteractive(auth.service, 'Service')} -X ${token}\n`
+      if (Buffer.byteLength(command, 'utf8') > maxSecurityInteractiveLineBytes) {
+        throw new InvalidCredentialValueError('Account, service and token are too long to store')
+      }
+
       const spawnResult = childProcess.spawnSync(
         'security',
-        ['add-generic-password', '-U', '-a', auth.account, '-s', auth.service, '-w', auth.token],
-        {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']},
+        ['-i'],
+        {encoding: 'utf8', input: command, stdio: ['pipe', 'pipe', 'pipe']},
       )
 
       this.throwOnFailure(spawnResult)
@@ -191,7 +200,7 @@ export class MacOSHandler {
         throw new TypeError(`Failed to store token in macOS Keychain: ${message}`)
       }
 
-      throw new Error(`Failed to store token in macOS Keychain: ${this.scrubError(message, [auth.account, auth.service, auth.token])}`)
+      throw new Error(`Failed to store token in macOS Keychain: ${this.scrubError(message, [auth.account, auth.service, auth.token, Buffer.from(auth.token, 'utf8').toString('hex')])}`)
     }
   }
 
@@ -237,4 +246,28 @@ export class MacOSHandler {
       throw new InvalidCredentialValueError(`${name} must not contain NUL characters`)
     }
   }
+}
+
+/**
+ * Quotes a value for one line of `security -i` input. Its parser reads `\\` and `\"` as
+ * escapes inside double quotes and treats `$` literally. A line break would end the command,
+ * so values containing one are refused.
+ */
+function quoteForSecurityInteractive(value: string, name: string): string {
+  if (/[\n\r]/.test(value)) {
+    throw new InvalidCredentialValueError(`${name} must not contain line breaks`)
+  }
+
+  return `"${value.replaceAll('\\', '\\\\').replaceAll('"', String.raw`\"`)}"`
+}
+
+/**
+ * Reads one attribute from a `security dump-keychain` entry. Values with backslashes, control
+ * characters or non-ASCII characters are printed as hex, followed on the same line by an
+ * escaped string unless every byte is non-ASCII, so the hex is decoded when present.
+ */
+function readKeychainAttribute(entry: string, name: string): string | undefined {
+  const match = entry.match(new RegExp(`^[ \\t]*"${name}"<blob>=(?:0x([\\dA-Fa-f]+)(?:[ \\t]+".*")?[ \\t]*|"(.*)")$`, 'm'))
+  if (!match) return undefined
+  return match[1] === undefined ? match[2] : Buffer.from(match[1], 'hex').toString('utf8')
 }

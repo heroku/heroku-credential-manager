@@ -115,6 +115,8 @@ export class MacOSHandler {
 
         if (readKeychainAttribute(entry, 'svce') !== service) continue
 
+        // Read only for this service's entries, so an unreadable account elsewhere doesn't
+        // stop the listing.
         const account = readKeychainAttribute(entry, 'acct')
         if (account) {
           accounts.push(account)
@@ -193,6 +195,7 @@ export class MacOSHandler {
       )
 
       this.throwOnFailure(spawnResult)
+      this.verifySaved(auth, token)
     } catch (error) {
       const {message} = error as Error
       if (error instanceof InvalidCredentialValueError) {
@@ -257,6 +260,27 @@ export class MacOSHandler {
       throw new InvalidCredentialValueError(`${name} must not contain NUL characters`)
     }
   }
+
+  /**
+   * Reads the token back the way getAuth does, with the account and service as arguments, and
+   * checks it is the token just saved. `security -i` gives only the low byte of an error's
+   * status as its exit code, so some failures exit 0, and its line parser is undocumented, so a
+   * name could be read differently. `-w` prints the token, or its hex if the token has a
+   * character it can't print, followed by a newline.
+   */
+  private verifySaved(auth: KeychainAuthEntry, hexToken: string): void {
+    const spawnResult = childProcess.spawnSync(
+      'security',
+      ['find-generic-password', '-a', auth.account, '-s', auth.service, '-w'],
+      {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']},
+    )
+
+    this.throwOnFailure(spawnResult, [44])
+    const saved = spawnResult.status === 0 ? spawnResult.stdout.replace(/\n$/, '') : undefined
+    if (saved !== auth.token && saved?.toLowerCase() !== hexToken) {
+      throw new Error('The saved token could not be read back')
+    }
+  }
 }
 
 /**
@@ -279,22 +303,31 @@ function escapeForSecurityInteractive(value: string): string {
 
 type KeychainAttribute = 'acct' | 'svce'
 
-function keychainAttributePattern(name: KeychainAttribute): RegExp {
-  return new RegExp(`^[ \\t]*"${name}"<blob>=(?:0x([\\dA-Fa-f]+)(?:[ \\t]+".*")?[ \\t]*|"(.*)")$`, 'm')
+const keychainAttributeLines: Record<KeychainAttribute, RegExp> = {
+  acct: /^[ \t]*"acct"<blob>=(.*)$/m,
+  svce: /^[ \t]*"svce"<blob>=(.*)$/m,
 }
 
-const keychainAttributePatterns: Record<KeychainAttribute, RegExp> = {
-  acct: keychainAttributePattern('acct'),
-  svce: keychainAttributePattern('svce'),
-}
+const keychainAttributeValue = /^(?:0x([\dA-Fa-f]+)(?:[ \t]+".*")?[ \t]*|"(.*)")$/
 
 /**
  * Reads one attribute from a `security dump-keychain` entry. Values with backslashes, control
  * characters or non-ASCII characters are printed as hex, followed on the same line by an
- * escaped string unless every byte is non-ASCII, so the hex is decoded when present.
+ * escaped string unless every byte is non-ASCII, so the hex is decoded when present. `<NULL>`
+ * means the attribute has no value. The output format isn't documented, so a missing or
+ * unreadable line throws rather than skipping the entry and hiding an account.
  */
 function readKeychainAttribute(entry: string, name: KeychainAttribute): string | undefined {
-  const match = entry.match(keychainAttributePatterns[name])
-  if (!match) return undefined
-  return match[1] === undefined ? match[2] : Buffer.from(match[1], 'hex').toString('utf8')
+  const line = entry.match(keychainAttributeLines[name])
+  if (!line) {
+    throw new Error(`Unexpected security dump-keychain output: a generic password entry has no "${name}" attribute`)
+  }
+
+  if (line[1] === '<NULL>') return undefined
+  const value = line[1].match(keychainAttributeValue)
+  if (!value) {
+    throw new Error(`Unexpected security dump-keychain output: unreadable "${name}" attribute`)
+  }
+
+  return value[1] === undefined ? value[2] : Buffer.from(value[1], 'hex').toString('utf8')
 }

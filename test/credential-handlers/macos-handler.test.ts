@@ -9,6 +9,27 @@ import {NativeCredentialNotFoundError} from '../../src/native-credential-not-fou
 
 const hex = (value: string): string => Buffer.from(value, 'utf8').toString('hex')
 
+/** Stubs a save that succeeds, with `printed` as what `find-generic-password -w` prints back. */
+function stubSave(stub: sinon.SinonStub, printed: string): void {
+  stub.callsFake((_command: string, argv: string[]) => (argv[0] === '-i'
+    ? {
+      error: undefined, status: 0, stderr: '', stdout: '',
+    }
+    : {
+      error: undefined, status: 0, stderr: '', stdout: `${printed}\n`,
+    }))
+}
+
+/** One generic password entry of `security dump-keychain` output, with the given attribute lines. */
+function entry(lines: string): string {
+  return `keychain: "/Users/test/Library/Keychains/login.keychain-db"
+version: 512
+class: "genp"
+attributes:
+${lines}
+`
+}
+
 describe('MacOSHandler', function () {
   let execSyncStub: sinon.SinonStub
   let spawnSyncStub: sinon.SinonStub
@@ -267,6 +288,30 @@ attributes:
       expect(handler.listAccounts('ü')).to.deep.equal(['plain@example.com'])
     })
 
+    it('fails loudly on a dump-keychain entry it cannot read', function () {
+      const cases: Array<[string, string]> = [
+        ['    "acct"<blob>="a@example.com"', 'a generic password entry has no "svce" attribute'],
+        ['    "acct"<blob>="a@example.com"\n    "svce"<blob>=heroku-cli', 'unreadable "svce" attribute'],
+        ['    "acct"<blob>=a@example.com\n    "svce"<blob>="heroku-cli"', 'unreadable "acct" attribute'],
+      ]
+      for (const [lines, problem] of cases) {
+        spawnSyncStub.returns({
+          error: undefined, status: 0, stderr: '', stdout: entry(lines),
+        })
+        expect(() => handler.listAccounts('heroku-cli'))
+          .to.throw(Error, `Failed to list accounts in macOS Keychain: Unexpected security dump-keychain output: ${problem}`)
+      }
+
+      // An unreadable account in another service's entry doesn't stop the listing.
+      spawnSyncStub.returns({
+        error: undefined,
+        status: 0,
+        stderr: '',
+        stdout: entry('    "acct"<blob>=a@example.com\n    "svce"<blob>="other"') + entry('    "acct"<blob>="b@example.com"\n    "svce"<blob>="heroku-cli"'),
+      })
+      expect(handler.listAccounts('heroku-cli')).to.deep.equal(['b@example.com'])
+    })
+
     it('should return an empty array when no credentials are found', function () {
       spawnSyncStub.returns({
         error: undefined, status: 0, stderr: '', stdout: '',
@@ -358,17 +403,16 @@ attributes:
   })
 
   describe('saveAuth', function () {
-    it('should pass exact arguments to save/update the token without a shell', function () {
-      spawnSyncStub.returns({
-        error: undefined, status: 0, stderr: '', stdout: '',
-      })
+    it('should pass exact arguments to save/update the token without a shell, then read it back', function () {
+      stubSave(spawnSyncStub, 'mytoken')
       const authMock = {
         account: 'test@example.com',
         service: 'heroku-cli',
         token: 'mytoken',
       }
       handler.saveAuth(authMock)
-      expect(spawnSyncStub.calledOnceWithExactly(
+      expect(spawnSyncStub.callCount).toBe(2)
+      expect(spawnSyncStub.firstCall.calledWithExactly(
         'security',
         ['-i'],
         {
@@ -377,6 +421,51 @@ attributes:
           stdio: ['pipe', 'pipe', 'pipe'],
         },
       )).toBe(true)
+      expect(spawnSyncStub.secondCall.calledWithExactly(
+        'security',
+        ['find-generic-password', '-a', 'test@example.com', '-s', 'heroku-cli', '-w'],
+        {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']},
+      )).toBe(true)
+    })
+
+    it('accepts a token that find-generic-password prints back as hex', function () {
+      stubSave(spawnSyncStub, hex('line1\nline2'))
+      handler.saveAuth({account: 'test@example.com', service: 'heroku-cli', token: 'line1\nline2'})
+      expect(spawnSyncStub.callCount).toBe(2)
+    })
+
+    for (const [name, readBack] of [
+      ['a different token', {
+        error: undefined, status: 0, stderr: '', stdout: 'othertoken\n',
+      }],
+      ['no entry (exit 44)', {
+        error: undefined, status: 44, stderr: 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.', stdout: '',
+      }],
+    ] as const) {
+      it(`fails when the read-back after a save finds ${name}`, function () {
+        spawnSyncStub.callsFake((_command: string, argv: string[]) => (argv[0] === '-i'
+          ? {
+            error: undefined, status: 0, stderr: '', stdout: '',
+          }
+          : readBack))
+
+        expect(() => handler.saveAuth({account: 'test@example.com', service: 'heroku-cli', token: 'mytoken'}))
+          .to.throw(Error, /^Failed to store token in macOS Keychain: The saved token could not be read back$/)
+      })
+    }
+
+    it('scrubs a failed read-back the way it scrubs a failed save', function () {
+      const token = 'my-super-secret-token'
+      spawnSyncStub.callsFake((_command: string, argv: string[]) => (argv[0] === '-i'
+        ? {
+          error: undefined, status: 0, stderr: '', stdout: '',
+        }
+        : {
+          error: undefined, status: 1, stderr: `security: test@example.com ${token}`, stdout: '',
+        }))
+
+      expect(() => handler.saveAuth({account: 'test@example.com', service: 'heroku-cli', token}))
+        .to.throw(Error, /^Failed to store token in macOS Keychain: security: \[SCRUBBED\] \[SCRUBBED\]$/)
     })
 
     it('should throw an error when add command fails', function () {
@@ -404,13 +493,12 @@ attributes:
       const account = 'user"; $(touch /tmp/pwned); `id`; $env:Path'
       const service = 'service\'; rm -rf /; $(whoami); Write-Host "owned"'
       const token = 'token"; $(curl attacker); `whoami`; $env:USER'
-      spawnSyncStub.returns({
-        error: undefined, status: 0, stderr: '', stdout: '',
-      })
+      stubSave(spawnSyncStub, token)
 
       handler.saveAuth({account, service, token})
       expect(execSyncStub.called).toBe(false)
-      expect(spawnSyncStub.calledOnce).toBe(true)
+      expect(spawnSyncStub.callCount).toBe(2)
+      expect(spawnSyncStub.secondCall.args[1]).to.deep.equal(['find-generic-password', '-a', account, '-s', service, '-w'])
       const [command, argv, options] = spawnSyncStub.args[0]
       expect(command).to.equal('security')
       expect(argv).to.deep.equal(['-i'])
@@ -423,9 +511,7 @@ attributes:
     })
 
     it('escapes backslashes in account and service', function () {
-      spawnSyncStub.returns({
-        error: undefined, status: 0, stderr: '', stdout: '',
-      })
+      stubSave(spawnSyncStub, 'mytoken')
 
       handler.saveAuth({account: String.raw`a\b@example.com`, service: String.raw`c\"d`, token: 'mytoken'})
       expect(spawnSyncStub.args[0][2].input).to.equal(String.raw`add-generic-password -U -a "a\\b@example.com" -s "c\\\"d" -X ` + `${hex('mytoken')}\n`)
@@ -442,9 +528,7 @@ attributes:
     }
 
     it('sends a token containing line breaks as hex', function () {
-      spawnSyncStub.returns({
-        error: undefined, status: 0, stderr: '', stdout: '',
-      })
+      stubSave(spawnSyncStub, hex('line1\nline2'))
 
       handler.saveAuth({account: 'test@example.com', service: 'heroku-cli', token: 'line1\nline2'})
       expect(spawnSyncStub.args[0][2].input).to.equal(`add-generic-password -U -a "test@example.com" -s "heroku-cli" -X ${hex('line1\nline2')}\n`)
@@ -463,11 +547,9 @@ attributes:
         .to.throw(TypeError, 'Failed to store token in macOS Keychain: Account, service and token are too long to store')
       expect(spawnSyncStub.called).toBe(false)
 
-      spawnSyncStub.returns({
-        error: undefined, status: 0, stderr: '', stdout: '',
-      })
+      stubSave(spawnSyncStub, 'x'.repeat(1900))
       handler.saveAuth({account: 'test@example.com', service: 'heroku-cli', token: 'x'.repeat(1900)})
-      expect(spawnSyncStub.calledOnce).toBe(true)
+      expect(spawnSyncStub.callCount).toBe(2)
     })
 
     it('should scrub the hex form of the token from save diagnostics', function () {

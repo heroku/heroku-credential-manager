@@ -1,4 +1,5 @@
 import childProcess from 'node:child_process'
+import path from 'node:path'
 
 import type {KeychainAuthEntry} from '../lib/types.js'
 
@@ -6,8 +7,12 @@ import {NativeCredentialNotFoundError} from '../native-credential-not-found-erro
 
 const missingCredentialExitCode = 3
 const missingCredentialSentinel = 'HEROKU_CREDENTIAL_NOT_FOUND'
+const powerShellTimeoutMs = 30_000
 
 // Caller-provided values are decoded from the environment/stdin; this source must remain fixed.
+// The token and password are only passed to .NET methods and constructors, never as cmdlet or
+// function arguments, and the password is written with [Console]::Out.Write rather than to the
+// pipeline, so PowerShell's module logging and transcripts don't record them.
 const passwordVaultScript = `
 $ErrorActionPreference = 'Stop'
 [void][Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]
@@ -37,7 +42,7 @@ function Test-HerokuMissingCredential([Exception] $Exception) {
 $operation = $env:HEROKU_CREDENTIAL_OPERATION
 $service = ConvertFrom-HerokuBase64 $env:HEROKU_CREDENTIAL_SERVICE
 $account = ConvertFrom-HerokuBase64 $env:HEROKU_CREDENTIAL_ACCOUNT
-$vault = New-Object Windows.Security.Credentials.PasswordVault
+$vault = [Windows.Security.Credentials.PasswordVault]::new()
 
 switch ($operation) {
   'get' {
@@ -52,7 +57,7 @@ switch ($operation) {
       }
     }
     $credential.RetrievePassword()
-    ConvertTo-HerokuBase64 $credential.Password
+    [Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($credential.Password)))
   }
   'list' {
     try {
@@ -87,9 +92,8 @@ switch ($operation) {
     } catch {
       if (-not (Test-HerokuMissingCredential $_.Exception)) { throw }
     }
-    $tokenBase64 = [Console]::In.ReadToEnd()
-    $token = ConvertFrom-HerokuBase64 $tokenBase64
-    $credential = New-Object Windows.Security.Credentials.PasswordCredential($service, $account, $token)
+    $token = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))
+    $credential = [Windows.Security.Credentials.PasswordCredential]::new($service, $account, $token)
     $vault.Add($credential)
   }
   default { throw 'Unsupported credential operation' }
@@ -181,7 +185,7 @@ export class WindowsHandler {
         return
       }
 
-      this.throwOnFailure(result)
+      this.throwOnFailure(result, 'removed')
     } catch (error) {
       throw new Error(`Failed to remove token from Windows Credential Manager: ${this.scrubError(error, [account, service])}`)
     }
@@ -197,7 +201,7 @@ export class WindowsHandler {
   public saveAuth(auth: KeychainAuthEntry): void {
     try {
       const result = this.invokePowerShell('save', auth.service, auth.account, auth.token)
-      this.throwOnFailure(result)
+      this.throwOnFailure(result, 'stored')
     } catch (error) {
       throw new Error(`Failed to store token in Windows Credential Manager: ${this.scrubError(error, [auth.account, auth.service, auth.token])}`)
     }
@@ -215,7 +219,7 @@ export class WindowsHandler {
     this.validateValues([service, account, token])
 
     return childProcess.spawnSync(
-      'powershell.exe',
+      this.powerShellPath(),
       ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', passwordVaultScript],
       {
         encoding: 'utf8',
@@ -227,6 +231,10 @@ export class WindowsHandler {
         },
         input: token ? this.encodeValue(token) : '',
         stdio: ['pipe', 'pipe', 'pipe'],
+        timeout: powerShellTimeoutMs,
+        // A caller with no console, such as a detached background process,
+        // would otherwise open a PowerShell window for each call.
+        windowsHide: true,
       },
     )
   }
@@ -241,6 +249,14 @@ export class WindowsHandler {
 
   private outputText(output: Buffer | null | string | undefined): string {
     return output?.toString() ?? ''
+  }
+
+  // Windows PowerShell's fixed location, so the call doesn't depend on PATH. A SystemRoot that
+  // isn't an absolute path would resolve against the current directory, so it's ignored.
+  private powerShellPath(): string {
+    const {SystemRoot: systemRoot} = process.env
+    const root = systemRoot && path.win32.isAbsolute(systemRoot) ? systemRoot : String.raw`C:\Windows`
+    return path.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   }
 
   private scrubError(error: unknown, secrets: string[]): string {
@@ -264,7 +280,17 @@ export class WindowsHandler {
     return message
   }
 
-  private throwOnFailure(result: PowerShellResult): void {
+  /**
+   * @param result - The PowerShell process result
+   * @param change - For a save or remove, what the token may or may not have been when
+   * PowerShell timed out: the vault call may have finished before PowerShell was stopped.
+   */
+  private throwOnFailure(result: PowerShellResult, change?: 'removed' | 'stored'): void {
+    if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
+      const outcome = change ? `, so the token may or may not have been ${change}` : ''
+      throw new Error(`PowerShell did not finish within ${powerShellTimeoutMs / 1000} seconds${outcome}`)
+    }
+
     if (result.error) {
       throw result.error
     }

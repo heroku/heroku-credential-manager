@@ -7,6 +7,9 @@ import {NativeCredentialNotFoundError} from '../native-credential-not-found-erro
 
 class InvalidCredentialValueError extends Error {}
 
+// `security -i` reads at most 4095 bytes per line and runs the rest as another command.
+const maxSecurityInteractiveLineBytes = 4000
+
 interface SecurityResult {
   error?: Error
   signal?: NodeJS.Signals | null
@@ -21,8 +24,7 @@ interface SecurityResult {
 export class MacOSHandler {
   private readonly scrubber = new Scrubber({
     patterns: [
-      /-a\s+"[^"]*"/g, // Scrub account (-a flag)
-      /-w\s+"[^"]*"/g, // Scrub password/token (-w flag)
+      /-a\s+"(?:[^"\\]|\\.)*"/g, // Scrub account (-a flag), including escaped quotes
     ],
   })
 
@@ -111,14 +113,13 @@ export class MacOSHandler {
         // Only process generic password entries
         if (!entry.includes('class: "genp"')) continue
 
-        // Extract service name
-        const serviceMatch = entry.match(/"svce"<blob>="([^"]+)"/)
-        if (!serviceMatch || serviceMatch[1] !== service) continue
+        if (readKeychainAttribute(entry, 'svce') !== service) continue
 
-        // Extract account name
-        const accountMatch = entry.match(/"acct"<blob>="([^"]+)"/)
-        if (accountMatch) {
-          accounts.push(accountMatch[1])
+        // Read only for this service's entries, so an unreadable account elsewhere doesn't
+        // stop the listing.
+        const account = readKeychainAttribute(entry, 'acct')
+        if (account) {
+          accounts.push(account)
         }
       }
 
@@ -175,23 +176,45 @@ export class MacOSHandler {
       this.validateValue(auth.account, 'Account')
       this.validateValue(auth.service, 'Service')
       this.validateValue(auth.token, 'Token')
+      if (!auth.token) {
+        throw new InvalidCredentialValueError('Token must not be empty')
+      }
 
-      // security prompts through the controlling terminal when -w has no value, so the
-      // non-interactive CLI requires the password argument despite its process-list exposure.
+      // The add command goes to `security -i` on stdin, with the token as hex, so the token
+      // isn't in the command line and needs no quoting.
+      const token = Buffer.from(auth.token, 'utf8').toString('hex')
+      const command = `add-generic-password -U -a ${quoteForSecurityInteractive(auth.account, 'Account')} -s ${quoteForSecurityInteractive(auth.service, 'Service')} -X ${token}\n`
+      if (Buffer.byteLength(command, 'utf8') > maxSecurityInteractiveLineBytes) {
+        throw new InvalidCredentialValueError('Account, service and token are too long to store')
+      }
+
       const spawnResult = childProcess.spawnSync(
         'security',
-        ['add-generic-password', '-U', '-a', auth.account, '-s', auth.service, '-w', auth.token],
-        {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']},
+        ['-i'],
+        {encoding: 'utf8', input: command, stdio: ['pipe', 'pipe', 'pipe']},
       )
 
       this.throwOnFailure(spawnResult)
+      this.verifySaved(auth, token)
     } catch (error) {
       const {message} = error as Error
       if (error instanceof InvalidCredentialValueError) {
         throw new TypeError(`Failed to store token in macOS Keychain: ${message}`)
       }
 
-      throw new Error(`Failed to store token in macOS Keychain: ${this.scrubError(message, [auth.account, auth.service, auth.token])}`)
+      // Also the forms given to `security -i`: the escaped account and service, and the
+      // token's hex in either letter case.
+      const hexToken = Buffer.from(auth.token, 'utf8').toString('hex')
+      const values = [
+        auth.account,
+        auth.service,
+        escapeForSecurityInteractive(auth.account),
+        escapeForSecurityInteractive(auth.service),
+        auth.token,
+        hexToken,
+        hexToken.toUpperCase(),
+      ]
+      throw new Error(`Failed to store token in macOS Keychain: ${this.scrubError(message, values)}`)
     }
   }
 
@@ -237,4 +260,74 @@ export class MacOSHandler {
       throw new InvalidCredentialValueError(`${name} must not contain NUL characters`)
     }
   }
+
+  /**
+   * Reads the token back the way getAuth does, with the account and service as arguments, and
+   * checks it is the token just saved. `security -i` gives only the low byte of an error's
+   * status as its exit code, so some failures exit 0, and its line parser is undocumented, so a
+   * name could be read differently. `-w` prints the token, or its hex if the token has a
+   * character it can't print, followed by a newline.
+   */
+  private verifySaved(auth: KeychainAuthEntry, hexToken: string): void {
+    const spawnResult = childProcess.spawnSync(
+      'security',
+      ['find-generic-password', '-a', auth.account, '-s', auth.service, '-w'],
+      {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']},
+    )
+
+    this.throwOnFailure(spawnResult, [44])
+    const saved = spawnResult.status === 0 ? spawnResult.stdout.replace(/\n$/, '') : undefined
+    if (saved !== auth.token && saved?.toLowerCase() !== hexToken) {
+      throw new Error('The saved token could not be read back')
+    }
+  }
+}
+
+/**
+ * Quotes a value for one line of `security -i` input. Its parser reads `\\` and `\"` as
+ * escapes inside double quotes and treats `$` literally. A line break would end the command,
+ * so values containing one are refused.
+ */
+function quoteForSecurityInteractive(value: string, name: string): string {
+  if (/[\n\r]/.test(value)) {
+    throw new InvalidCredentialValueError(`${name} must not contain line breaks`)
+  }
+
+  return `"${escapeForSecurityInteractive(value)}"`
+}
+
+/** Escapes backslashes and double quotes the way `security -i` reads them inside double quotes. */
+function escapeForSecurityInteractive(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll('"', String.raw`\"`)
+}
+
+type KeychainAttribute = 'acct' | 'svce'
+
+const keychainAttributeLines: Record<KeychainAttribute, RegExp> = {
+  acct: /^[ \t]*"acct"<blob>=(.*)$/m,
+  svce: /^[ \t]*"svce"<blob>=(.*)$/m,
+}
+
+const keychainAttributeValue = /^(?:0x([\dA-Fa-f]+)(?:[ \t]+".*")?[ \t]*|"(.*)")$/
+
+/**
+ * Reads one attribute from a `security dump-keychain` entry. Values with backslashes, control
+ * characters or non-ASCII characters are printed as hex, followed on the same line by an
+ * escaped string unless every byte is non-ASCII, so the hex is decoded when present. `<NULL>`
+ * means the attribute has no value. The output format isn't documented, so a missing or
+ * unreadable line throws rather than skipping the entry and hiding an account.
+ */
+function readKeychainAttribute(entry: string, name: KeychainAttribute): string | undefined {
+  const line = entry.match(keychainAttributeLines[name])
+  if (!line) {
+    throw new Error(`Unexpected security dump-keychain output: a generic password entry has no "${name}" attribute`)
+  }
+
+  if (line[1] === '<NULL>') return undefined
+  const value = line[1].match(keychainAttributeValue)
+  if (!value) {
+    throw new Error(`Unexpected security dump-keychain output: unreadable "${name}" attribute`)
+  }
+
+  return value[1] === undefined ? value[2] : Buffer.from(value[1], 'hex').toString('utf8')
 }

@@ -188,6 +188,42 @@ describe.skipIf(!nativeAcceptanceEnabled)('credential manager Phase 1 acceptance
     })
   })
 
+  describe.skipIf(process.platform !== 'darwin' && process.platform !== 'win32')('native credential handler with unusual values', function () {
+    // Values with characters that PowerShell, cmd.exe, a POSIX shell and `security -i` treat
+    // specially.
+    const account = 'a$b"c\'d\\e `f$(echo x)@example.com'
+    const token = 'tok$"en\'\\ `x$(echo y)'
+    const newToken = 'new"$tok\\'
+    let service: string
+
+    beforeEach(function () {
+      service = `${fixtures.default.service}-unusual`
+    })
+
+    it('saves, reads, replaces, lists, and removes a credential', async function () {
+      const handler = await nativeHandler()
+      trackNative({account, service})
+
+      handler.saveAuth({account, service, token})
+      assert.equal(handler.getAuth(account, service), token)
+      assert.deepEqual(handler.listAccounts(service), [account])
+
+      handler.saveAuth({account, service, token: newToken})
+      assert.equal(handler.getAuth(account, service), newToken)
+      assert.deepEqual(handler.listAccounts(service), [account])
+
+      handler.removeAuth(account, service)
+      assert.deepEqual(handler.listAccounts(service), [])
+      assert.throws(() => handler.getAuth(account, service))
+    })
+
+    it('reports a missing credential as absent', async function () {
+      const handler = await nativeHandler()
+      assert.deepEqual(handler.listAccounts(service), [])
+      assert.throws(() => handler.getAuth(account, service))
+    })
+  })
+
   describe('storage transitions and failures', function () {
     it('cleans both stores after switching from netrc to native mode', async function () {
       const fixture = fixtures.default
@@ -277,10 +313,14 @@ describe.skipIf(!nativeAcceptanceEnabled)('credential manager Phase 1 acceptance
   }
 
   async function listNativeAccounts(service: string) {
+    return (await nativeHandler()).listAccounts(service)
+  }
+
+  async function nativeHandler() {
     verifyIsolatedNetrc()
     const nativeStore = credentialManager.getNativeCredentialStore()
     assert(nativeStore, 'native credential store must be available during native acceptance')
-    return credentialManager.getCredentialHandler(nativeStore).listAccounts(service)
+    return credentialManager.getCredentialHandler(nativeStore)
   }
 
   async function cleanupTrackedNetrc() {

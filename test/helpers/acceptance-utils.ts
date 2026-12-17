@@ -133,7 +133,9 @@ export function assertNetrcPathIsIsolated(netrcPath: string, tempRoot = process.
 }
 
 /**
- * Places a failing native-store executable first on PATH until cleanup completes.
+ * Places a failing native-store executable first on PATH until cleanup completes. On Windows,
+ * the handler runs PowerShell from %SystemRoot%, so the fake is also placed there and
+ * SystemRoot points at it.
  * @returns A shadow assertion and cleanup handle.
  */
 export function setupFakeCredentialStore(): FakeCredentialStoreSetup {
@@ -142,14 +144,20 @@ export function setupFakeCredentialStore(): FakeCredentialStoreSetup {
   const originalPath = process.env.PATH ?? ''
   const originalCwd = process.cwd()
   const originalNoDefaultCwd = process.env.NoDefaultCurrentDirectoryInExePath
+  const originalSystemRoot = process.env.SystemRoot
   const pathSeparator = path.delimiter
   let commandName = 'secret-tool'
   if (process.platform === 'darwin') commandName = 'security'
   if (process.platform === 'win32') commandName = 'powershell.exe'
-  const commandPath = path.join(tmpDir, commandName)
+  const commandPath = process.platform === 'win32'
+    ? path.join(tmpDir, 'System32', 'WindowsPowerShell', 'v1.0', commandName)
+    : path.join(tmpDir, commandName)
   if (process.platform === 'win32') {
+    fs.mkdirSync(path.dirname(commandPath), {recursive: true})
     fs.copyFileSync(process.execPath, commandPath)
+    fs.copyFileSync(process.execPath, path.join(tmpDir, commandName))
     process.env.NoDefaultCurrentDirectoryInExePath = '1'
+    process.env.SystemRoot = tmpDir
     process.chdir(tmpDir)
   } else {
     fs.writeFileSync(commandPath, '#!/bin/sh\nprintf "%s\\n" "simulated native backend failure" >&2\nexit 1\n', {mode: 0o755})
@@ -161,7 +169,7 @@ export function setupFakeCredentialStore(): FakeCredentialStoreSetup {
   const assertShadowed = () => {
     const expectedPath = process.platform === 'win32' ? tmpDir : `${tmpDir}${pathSeparator}${originalPath}`
     const windowsIsolationFailed = process.platform === 'win32'
-      && (process.cwd() !== tmpDir || process.env.NoDefaultCurrentDirectoryInExePath !== '1')
+      && (process.cwd() !== tmpDir || process.env.NoDefaultCurrentDirectoryInExePath !== '1' || process.env.SystemRoot !== tmpDir)
     if (cleaned || windowsIsolationFailed || process.env.PATH !== expectedPath || !fs.existsSync(commandPath)) {
       throw new Error('Fake native credential store is no longer shadowing the real command.')
     }
@@ -176,6 +184,8 @@ export function setupFakeCredentialStore(): FakeCredentialStoreSetup {
         process.chdir(originalCwd)
         if (originalNoDefaultCwd === undefined) delete process.env.NoDefaultCurrentDirectoryInExePath
         else process.env.NoDefaultCurrentDirectoryInExePath = originalNoDefaultCwd
+        if (originalSystemRoot === undefined) delete process.env.SystemRoot
+        else process.env.SystemRoot = originalSystemRoot
       }
 
       process.env.PATH = originalPath

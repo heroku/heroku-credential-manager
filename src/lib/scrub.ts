@@ -1,68 +1,53 @@
-import {Scrubber} from '@heroku/js-blanket'
+import {
+  createKnownValuesRule, CREDENTIAL_PATTERNS, HOME_PATH_PATTERNS, PII_PATTERNS, Scrubber,
+} from '@heroku/js-blanket'
 
-/** Replacement token for scrubbed values. */
-export const SCRUBBED = '[SCRUBBED]'
-
-/**
- * Inline credential patterns scrubbed from string content (e.g. an
- * `Authorization` header value echoed into an error message). The token runs to
- * the next whitespace or quote so the whole credential is removed, not just the
- * leading run of "safe" characters. Bare tokens with no scheme prefix are
- * intentionally not matched here — they're caught by the value-based pass when
- * the caller supplies them as sensitive values.
- */
-const VALUE_PATTERNS: readonly RegExp[] = [/\b(?:Bearer|Basic)\s+[^\s"']+/gi]
+/** Replaces sensitive content in a string. */
+export type TextScrubber = (text: string) => string
 
 /**
- * Shared pattern scrubber for the login error path. Only `patterns` is set:
- * every caller hands {@link scrubText} a plain string, which is wrapped as a
- * single `{message}` object, and js-blanket field matching keys on object key
- * names — never string leaves — so a `fields` config would be inert here.
- * Removing sensitive content from string input is done by this pattern pass
- * plus the caller-enumerated value variants, not by field-name matching.
+ * A value shorter than this replaces the whole text it appears in, since
+ * replacing it in place could also replace ordinary words.
  */
-const scrubber = new Scrubber({
-  fields: [],
-  patterns: [...VALUE_PATTERNS],
-  replacement: SCRUBBED,
-})
+const MIN_SCRUBBED_VALUE_LENGTH = 4
 
 /**
- * Expand sensitive values into the variants that may appear in serialized text:
- * the raw value, newline-normalized (`\n`) and CRLF (`\r\n`) forms, and the
- * base64 encoding of each. Deduped and sorted longest-first so overlapping
- * values scrub completely rather than leaving a dangling suffix.
+ * How a known value may be written: js-blanket's defaults (JSON- and
+ * inspect-escaped, URL-encoded, newlines written either way), plus hex for the
+ * macOS `security -i` commands and base64 for Windows PowerShell and for Basic
+ * credentials.
  */
-export function sensitiveVariants(sensitiveValues: readonly string[]): string[] {
-  return [...new Set(sensitiveValues.flatMap(value => {
-    const normalized = value.replaceAll('\r\n', '\n').replaceAll('\r', '\n')
-    const crlfNormalized = normalized.replaceAll('\n', '\r\n')
-    return [value, normalized, crlfNormalized].flatMap(variant => [variant, Buffer.from(variant, 'utf8').toString('base64')])
-  }).filter(Boolean))].sort((left, right) => right.length - left.length)
+const VALUE_VARIANTS = ['json', 'inspect', 'url', 'newlines', 'hex', 'base64'] as const
+
+/**
+ * Builds a function that replaces the known sensitive values, in any case and in
+ * any of their {@link VALUE_VARIANTS}, and inline credentials such as a
+ * `Bearer` token. With `personalData`, it also replaces email addresses and
+ * other personal data, and the user name in home directory paths.
+ *
+ * The inline credential patterns don't catch a raw secret with no prefix, so
+ * callers pass every live credential in `sensitiveValues`.
+ */
+export function createTextScrubber(
+  sensitiveValues: readonly string[],
+  {personalData = false}: {personalData?: boolean} = {},
+): TextScrubber {
+  const scrubber = new Scrubber({
+    patterns: [
+      createKnownValuesRule(sensitiveValues, {
+        caseInsensitive: true, minLength: MIN_SCRUBBED_VALUE_LENGTH, onShort: 'drop', variants: VALUE_VARIANTS,
+      }),
+      ...CREDENTIAL_PATTERNS,
+      ...(personalData ? [...PII_PATTERNS, ...HOME_PATH_PATTERNS] : []),
+    ],
+  })
+  return text => scrubber.scrubText(text).text
 }
 
 /**
- * Scrub a string for public output. First removes the supplied sensitive-value
- * variants, then runs the shared js-blanket scrubber so inline `Bearer`/`Basic`
- * credentials are also removed. `variants` is pre-expanded via
- * {@link sensitiveVariants} so a batch of fields can reuse one expansion.
- *
- * The pattern pass is a scheme-prefixed backstop only — it does NOT catch a raw,
- * un-prefixed secret. Callers MUST pass every live credential through `variants`
- * (via {@link sensitiveVariants}); the pattern pass is not a safety net for
- * secrets the caller failed to enumerate.
+ * Scrubs a credential store's error text: the known sensitive values, inline
+ * credentials, personal data, and the user name in home directory paths.
  */
-export function scrubText(text: string, variants: readonly string[]): string {
-  let scrubbed = text
-  for (const value of variants) {
-    // A caller that builds variants by hand (not via sensitiveVariants) could
-    // pass an empty string; replaceAll('', …) injects SCRUBBED between every
-    // character, so guard against it here as well.
-    if (!value) continue
-    scrubbed = scrubbed.replaceAll(value, SCRUBBED)
-  }
-
-  // Wrap in a benign (non-sensitive) key so js-blanket's pattern pass runs over
-  // the string content; the `message` key matches no configured field.
-  return scrubber.scrub({message: scrubbed}).data.message
+export function scrubDiagnostic(text: string, sensitiveValues: readonly string[]): string {
+  return createTextScrubber(sensitiveValues, {personalData: true})(text)
 }

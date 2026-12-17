@@ -4,7 +4,7 @@ import type {
   FetchLike, HerokuApiClientLike, HerokuApiRequestOptions, HerokuApiResponse,
 } from './types.js'
 
-import {scrubText, sensitiveVariants} from '../lib/scrub.js'
+import {createTextScrubber, type TextScrubber} from '../lib/scrub.js'
 
 const require = createRequire(import.meta.url)
 const packageMetadata = require('../../package.json') as {name: string, version: string}
@@ -44,13 +44,13 @@ function fieldFrom(body: ErrorBody, field: keyof ErrorBody): unknown {
   }
 }
 
-function publicBody(body: unknown, variants: readonly string[] = []): LoginRequestErrorBody | undefined {
+function publicBody(body: unknown, scrub: TextScrubber): LoginRequestErrorBody | undefined {
   if (!body || typeof body !== 'object') return
   const candidate = body as ErrorBody
   const result: LoginRequestErrorBody = {}
   for (const field of ['id', 'message', 'resource'] as const) {
     const value = fieldFrom(candidate, field)
-    if (typeof value === 'string') result[field] = scrubText(value, variants)
+    if (typeof value === 'string') result[field] = scrub(value)
   }
 
   return Object.keys(result).length > 0 ? result : undefined
@@ -84,9 +84,9 @@ export class LoginRequestError extends Error {
   status: number
 
   constructor(status: number, body?: unknown, message?: string, sensitiveValues: readonly string[] = []) {
-    const variants = sensitiveVariants(sensitiveValues)
-    const safeBody = publicBody(body, variants)
-    const safeMessage = typeof message === 'string' ? scrubText(message, variants) : undefined
+    const scrub = createTextScrubber(sensitiveValues)
+    const safeBody = publicBody(body, scrub)
+    const safeMessage = typeof message === 'string' ? scrub(message) : undefined
     super(safeMessage ?? bodyMessage(safeBody) ?? `Login request failed with status ${status}`)
     this.body = safeBody
     this.id = safeBody?.id
@@ -136,8 +136,8 @@ function bodyFrom(error: Record<string, unknown>): unknown {
  * Converts common client error shapes to the package's stable request error.
  *
  * The returned error is NOT scrubbed against caller-supplied sensitive values —
- * only the inline `Bearer`/`Basic` pattern pass has run (via `LoginRequestError`
- * with empty variants). Do not surface its output directly: route it through
+ * only the inline credential patterns have run (via `LoginRequestError` with no
+ * sensitive values). Do not surface its output directly: route it through
  * `sanitizePublicError`, the only in-package caller, which re-projects it with
  * the real `sensitiveValues`. A raw, un-prefixed token in `body.message` would
  * otherwise survive.
@@ -173,29 +173,29 @@ function errorCause(error: Error): unknown {
 
 function safeCause(
   cause: unknown,
-  variants: readonly string[],
+  scrub: TextScrubber,
   seen: Set<Error>,
   depth: number,
 ): Error | string | undefined {
-  if (typeof cause === 'string') return scrubText(cause, variants)
+  if (typeof cause === 'string') return scrub(cause)
   if (!(cause instanceof Error)) return
   if (depth >= MAX_CAUSE_DEPTH) return new Error('Transport error cause depth exceeded')
-  return safeErrorProjection(cause, variants, {depth, preserveCause: true, seen})
+  return safeErrorProjection(cause, scrub, {depth, preserveCause: true, seen})
 }
 
 function safeErrorProjection(
   error: Error,
-  variants: readonly string[],
+  scrub: TextScrubber,
   context?: ProjectionContext,
 ): Error {
   const projection = context ?? {depth: 0, preserveCause: true, seen: new Set<Error>()}
   if (projection.seen.has(error)) return new Error('Cyclic transport error cause')
   projection.seen.add(error)
 
-  const message = scrubText(errorString(error, 'message', 'Login request failed'), variants)
-  const name = scrubText(errorString(error, 'name', 'Error'), variants)
+  const message = scrub(errorString(error, 'message', 'Login request failed'))
+  const name = scrub(errorString(error, 'name', 'Error'))
   const cause = projection.preserveCause
-    ? safeCause(errorCause(error), variants, projection.seen, projection.depth + 1)
+    ? safeCause(errorCause(error), scrub, projection.seen, projection.depth + 1)
     : undefined
   const projected = cause === undefined ? new Error(message) : new Error(message, {cause})
   projected.name = name
@@ -214,7 +214,7 @@ export function sanitizePublicError(
       return new LoginRequestError(normalized.status, normalized.body, undefined, sensitiveValues)
     }
 
-    return safeErrorProjection(normalized, sensitiveVariants(sensitiveValues), {
+    return safeErrorProjection(normalized, createTextScrubber(sensitiveValues), {
       depth: 0,
       preserveCause: options.preserveCause ?? true,
       seen: new Set<Error>(),

@@ -47,7 +47,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@heroku/js-blanket": "^1.0.0",
+    "@heroku/js-blanket": "github:heroku/js-blanket#eb/consumer-scrubbing",
     "debug": "^4.4.0",
     "execa": "^9.6.1"
   },

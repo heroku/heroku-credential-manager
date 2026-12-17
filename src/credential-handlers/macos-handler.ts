@@ -1,8 +1,8 @@
-import {Scrubber} from '@heroku/js-blanket'
 import childProcess from 'node:child_process'
 
 import type {KeychainAuthEntry} from '../lib/types.js'
 
+import {scrubDiagnostic} from '../lib/scrub.js'
 import {NativeCredentialNotFoundError} from '../native-credential-not-found-error.js'
 
 class InvalidCredentialValueError extends Error {}
@@ -22,12 +22,6 @@ interface SecurityResult {
  * Uses the macOS security command-line tool to interact with the Keychain.
  */
 export class MacOSHandler {
-  private readonly scrubber = new Scrubber({
-    patterns: [
-      /-a\s+"(?:[^"\\]|\\.)*"/g, // Scrub account (-a flag), including escaped quotes
-    ],
-  })
-
   /**
    * Retrieves the authentication token from macOS Keychain.
    * @param account - The account login to use (e.g. 'test@example.com')
@@ -65,7 +59,7 @@ export class MacOSHandler {
         throw new TypeError(`Failed to retrieve token from macOS Keychain: ${message}`)
       }
 
-      const diagnostic = `Failed to retrieve token from macOS Keychain: ${this.scrubError(message, [account, service])}`
+      const diagnostic = `Failed to retrieve token from macOS Keychain: ${scrubDiagnostic(message, [account, service])}`
       if (error instanceof NativeCredentialNotFoundError) {
         throw new NativeCredentialNotFoundError(diagnostic)
       }
@@ -130,7 +124,7 @@ export class MacOSHandler {
         throw new TypeError(`Failed to list accounts in macOS Keychain: ${message}`)
       }
 
-      throw new Error(`Failed to list accounts in macOS Keychain: ${this.scrubError(message, [service])}`)
+      throw new Error(`Failed to list accounts in macOS Keychain: ${scrubDiagnostic(message, [service])}`)
     }
   }
 
@@ -160,7 +154,7 @@ export class MacOSHandler {
         throw new TypeError(`Failed to remove token from macOS Keychain: ${message}`)
       }
 
-      throw new Error(`Failed to remove token from macOS Keychain: ${this.scrubError(message, [account, service])}`)
+      throw new Error(`Failed to remove token from macOS Keychain: ${scrubDiagnostic(message, [account, service])}`)
     }
   }
 
@@ -202,43 +196,17 @@ export class MacOSHandler {
         throw new TypeError(`Failed to store token in macOS Keychain: ${message}`)
       }
 
-      // Also the forms given to `security -i`: the escaped account and service, and the
-      // token's hex in either letter case.
-      const hexToken = Buffer.from(auth.token, 'utf8').toString('hex')
+      // Also the escaped account and service given to `security -i`. The token is given
+      // there in hex, which scrubDiagnostic matches.
       const values = [
         auth.account,
         auth.service,
         escapeForSecurityInteractive(auth.account),
         escapeForSecurityInteractive(auth.service),
         auth.token,
-        hexToken,
-        hexToken.toUpperCase(),
       ]
-      throw new Error(`Failed to store token in macOS Keychain: ${this.scrubError(message, values)}`)
+      throw new Error(`Failed to store token in macOS Keychain: ${scrubDiagnostic(message, values)}`)
     }
-  }
-
-  /**
-   * Scrubs account names and passwords/tokens from error messages.
-   *
-   * @param message - The error message to scrub
-   * @param values - Exact sensitive values to scrub
-   * @returns The scrubbed error message with sensitive data replaced by "[SCRUBBED]"
-   */
-  private scrubError(message: string, values: string[] = []): string {
-    let scrubbedMessage = message
-    const sensitiveVariants = values.flatMap(value => {
-      const normalized = value.replaceAll('\r\n', '\n').replaceAll('\r', '\n')
-      const crlfNormalized = normalized.replaceAll('\n', '\r\n')
-      return [value, normalized, crlfNormalized].flatMap(variant => [variant, Buffer.from(variant, 'utf8').toString('base64')])
-    }).filter(Boolean)
-
-    for (const value of [...new Set(sensitiveVariants)].sort((left, right) => right.length - left.length)) {
-      scrubbedMessage = scrubbedMessage.replaceAll(value, '[SCRUBBED]')
-    }
-
-    const result = this.scrubber.scrub({message: scrubbedMessage})
-    return result.data.message
   }
 
   private throwOnFailure(result: SecurityResult, allowedStatuses: number[] = []): void {

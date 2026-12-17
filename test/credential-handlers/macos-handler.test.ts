@@ -576,13 +576,26 @@ attributes:
         .to.throw(Error, 'Failed to store token in macOS Keychain: security: account [SCRUBBED], service [SCRUBBED]')
     })
 
-    it('should scrub an echoed -a value that contains an escaped quote', function () {
+    it('should scrub an echoed -a account that contains an escaped quote', function () {
       spawnSyncStub.returns({
         error: undefined, status: 1, stderr: String.raw`security: bad command: add-generic-password -U -a "x\"y@other.example" -s "s"`, stdout: '',
       })
 
-      expect(() => handler.saveAuth({account: 'test@example.com', service: 'heroku-cli', token: 'mytoken'}))
-        .to.throw(Error, 'Failed to store token in macOS Keychain: security: bad command: add-generic-password -U [SCRUBBED] -s "s"')
+      expect(() => handler.saveAuth({account: 'x"y@other.example', service: 'heroku-cli', token: 'mytoken'}))
+        .to.throw(Error, 'Failed to store token in macOS Keychain: security: bad command: add-generic-password -U -a "[SCRUBBED]" -s "s"')
+    })
+
+    it('should scrub the token echoed in hex, in either case, and the user name in a keychain path', function () {
+      const token = 'my-super-secret-token'
+      spawnSyncStub.returns({
+        error: undefined,
+        status: 1,
+        stderr: `security: bad command: add-generic-password -X ${hex(token)} (${hex(token).toUpperCase()}) in /Users/jdoe/Library/Keychains/login.keychain-db`,
+        stdout: '',
+      })
+
+      expect(() => handler.saveAuth({account: 'test@example.com', service: 'heroku-cli', token}))
+        .to.throw(Error, 'Failed to store token in macOS Keychain: security: bad command: add-generic-password -X [SCRUBBED] ([SCRUBBED]) in /Users/[SCRUBBED]/Library/Keychains/login.keychain-db')
     })
 
     it('should scrub account, service, and token from save diagnostics', function () {

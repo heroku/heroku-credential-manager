@@ -131,7 +131,19 @@ describe('WindowsHandler', function () {
         error: Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), {code: 'ETIMEDOUT'}), signal: 'SIGTERM', status: null, stderr: '', stdout: '',
       })
 
-      expect(() => handler.listAccounts('heroku-cli')).to.throw('Failed to list accounts in Windows Credential Manager: PowerShell did not finish within 30 seconds')
+      expect(() => handler.listAccounts('heroku-cli')).to.throw(/^Failed to list accounts in Windows Credential Manager: PowerShell did not finish within 30 seconds$/)
+      expect(() => handler.getAuth('test@example.com', 'heroku-cli')).to.throw(/^Failed to retrieve token from Windows Credential Manager: PowerShell did not finish within 30 seconds$/)
+    })
+
+    it('says a timed-out save or remove may have finished', function () {
+      spawnSyncStub.returns({
+        error: Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), {code: 'ETIMEDOUT'}), signal: 'SIGTERM', status: null, stderr: '', stdout: '',
+      })
+
+      expect(() => handler.saveAuth({account: 'test@example.com', service: 'heroku-cli', token: 'mytoken'}))
+        .to.throw('Failed to store token in Windows Credential Manager: PowerShell did not finish within 30 seconds, so the token may or may not have been stored')
+      expect(() => handler.removeAuth('test@example.com', 'heroku-cli'))
+        .to.throw('Failed to remove token from Windows Credential Manager: PowerShell did not finish within 30 seconds, so the token may or may not have been removed')
     })
 
     it('keeps the PowerShell template free of TypeScript interpolation', function () {

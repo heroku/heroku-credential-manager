@@ -185,7 +185,7 @@ export class WindowsHandler {
         return
       }
 
-      this.throwOnFailure(result)
+      this.throwOnFailure(result, 'removed')
     } catch (error) {
       throw new Error(`Failed to remove token from Windows Credential Manager: ${this.scrubError(error, [account, service])}`)
     }
@@ -201,7 +201,7 @@ export class WindowsHandler {
   public saveAuth(auth: KeychainAuthEntry): void {
     try {
       const result = this.invokePowerShell('save', auth.service, auth.account, auth.token)
-      this.throwOnFailure(result)
+      this.throwOnFailure(result, 'stored')
     } catch (error) {
       throw new Error(`Failed to store token in Windows Credential Manager: ${this.scrubError(error, [auth.account, auth.service, auth.token])}`)
     }
@@ -280,9 +280,15 @@ export class WindowsHandler {
     return message
   }
 
-  private throwOnFailure(result: PowerShellResult): void {
+  /**
+   * @param result - The PowerShell process result
+   * @param change - For a save or remove, what the token may or may not have been when
+   * PowerShell timed out: the vault call may have finished before PowerShell was stopped.
+   */
+  private throwOnFailure(result: PowerShellResult, change?: 'removed' | 'stored'): void {
     if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
-      throw new Error(`PowerShell did not finish within ${powerShellTimeoutMs / 1000} seconds`)
+      const outcome = change ? `, so the token may or may not have been ${change}` : ''
+      throw new Error(`PowerShell did not finish within ${powerShellTimeoutMs / 1000} seconds${outcome}`)
     }
 
     if (result.error) {

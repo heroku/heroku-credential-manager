@@ -447,6 +447,25 @@ describe('WindowsHandler', function () {
     it('scrubs LF/CRLF raw and base64 variants from save errors', function () {
       expectScrubbed(spawnSyncStub, () => handler.saveAuth({account, service, token}), [account, service, token])
     })
+
+    it('scrubs the account in any case, and emails and home directory names, but keeps the .NET error', function () {
+      spawnSyncStub.returns({
+        status: 1,
+        stderr: String.raw`Exception calling "Retrieve" with "2" argument(s): "Access is denied." for REVIEWER-LOGIN, owner jdoe@example.com, at C:\Users\Jane Doe\AppData\Local`,
+        stdout: '',
+      })
+
+      const expected = String.raw`Exception calling "Retrieve" with "2" argument(s): "Access is denied." for [SCRUBBED], owner [SCRUBBED], at C:\Users\[SCRUBBED]\AppData\Local`
+      expect(() => handler.getAuth('reviewer-login', 'heroku-cli'))
+        .to.throw(`Failed to retrieve token from Windows Credential Manager: ${expected}`)
+    })
+
+    it('scrubs the whole error when it holds a value too short to replace in place', function () {
+      spawnSyncStub.returns({status: 1, stderr: 'Element not found for abc in heroku-cli', stdout: ''})
+
+      expect(() => handler.removeAuth('abc', 'heroku-cli'))
+        .to.throw(/^Failed to remove token from Windows Credential Manager: \[SCRUBBED\]$/)
+    })
   })
 
   describe('process signals', function () {

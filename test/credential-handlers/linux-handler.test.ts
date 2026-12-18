@@ -502,6 +502,20 @@ attribute.service = heroku-cli
         .to.throw('Failed to store token in Linux keyring: secret-tool: account [SCRUBBED], secret [SCRUBBED], owner [SCRUBBED], in /home/[SCRUBBED]/.local/share/keyrings')
     })
 
+    it('should scrub an echoed account that was not passed, such as one a search lists', function () {
+      spawnSyncStub.returns({error: undefined, status: 1, stderr: 'secret-tool search service "heroku-cli" account "other-account-name" failed'})
+
+      expect(() => handler.listAccounts('heroku-cli'))
+        .to.throw('Failed to list accounts in Linux keyring: secret-tool search service "[SCRUBBED]" account "[SCRUBBED]" failed')
+    })
+
+    it('should leave words that only end in account alone', function () {
+      spawnSyncStub.returns({error: undefined, status: 1, stderr: 'secret-tool: no service-account "default" in collection'})
+
+      expect(() => handler.listAccounts('heroku-cli'))
+        .to.throw('Failed to list accounts in Linux keyring: secret-tool: no service-account "default" in collection')
+    })
+
     it('should scrub the whole diagnostic when it holds a value too short to replace in place', function () {
       spawnSyncStub.returns({error: undefined, status: 1, stderr: 'secret-tool: no secret for abc in heroku-cli'})
 

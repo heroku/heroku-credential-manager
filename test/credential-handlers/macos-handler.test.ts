@@ -585,6 +585,15 @@ attributes:
         .to.throw(Error, 'Failed to store token in macOS Keychain: security: bad command: add-generic-password -U -a "[SCRUBBED]" -s "s"')
     })
 
+    it('should scrub an echoed -a value that contains an escaped quote, when it is not the account passed', function () {
+      spawnSyncStub.returns({
+        error: undefined, status: 1, stderr: String.raw`security: bad command: add-generic-password -U -a "x\"y@other.example" -s "s"`, stdout: '',
+      })
+
+      expect(() => handler.saveAuth({account: 'test@example.com', service: 'heroku-cli', token: 'mytoken'}))
+        .to.throw(Error, 'Failed to store token in macOS Keychain: security: bad command: add-generic-password -U -a "[SCRUBBED]" -s "s"')
+    })
+
     it('should scrub the token echoed in hex, in either case, and the user name in a keychain path', function () {
       const token = 'my-super-secret-token'
       spawnSyncStub.returns({
@@ -677,6 +686,23 @@ attributes:
         error: undefined, status: 2, stderr: diagnostic, stdout: '',
       })
       expectDiagnosticScrubbed(() => handler.saveAuth({account: 'account', service: 'service', token: secret}), variants)
+    })
+    it('should scrub an echoed -a account that was not passed, such as one a search lists', function () {
+      spawnSyncStub.returns({
+        error: undefined, status: 2, stderr: 'security: SecKeychainSearchCopyNext: -a "plainaccount99" -s "heroku-cli", -a "someone.else@corp.example"', stdout: '',
+      })
+
+      expect(() => handler.listAccounts('heroku-cli'))
+        .to.throw(Error, 'Failed to list accounts in macOS Keychain: security: SecKeychainSearchCopyNext: -a "[SCRUBBED]" -s "[SCRUBBED]", -a "[SCRUBBED]"')
+    })
+
+    it('should scrub an echoed -a account that differs from the one passed', function () {
+      spawnSyncStub.returns({
+        error: undefined, status: 2, stderr: 'security: find-generic-password -a "other-login" -s "heroku-cli" -w', stdout: '',
+      })
+
+      expect(() => handler.getAuth('test@example.com', 'heroku-cli'))
+        .to.throw(Error, 'Failed to retrieve token from macOS Keychain: security: find-generic-password -a "[SCRUBBED]" -s "[SCRUBBED]" -w')
     })
   })
 

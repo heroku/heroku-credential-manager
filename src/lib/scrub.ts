@@ -20,10 +20,23 @@ const MIN_SCRUBBED_VALUE_LENGTH = 4
 const VALUE_VARIANTS = ['json', 'inspect', 'url', 'newlines', 'hex', 'base64'] as const
 
 /**
+ * The quoted account in a credential store's echoed command, such as
+ * `security ... -a "<account>"` on macOS and `secret-tool ... account "<account>"`
+ * on Linux. These catch an account the caller didn't pass, such as one a search
+ * lists, and run before the email pattern so an account with an escaped quote
+ * is replaced whole.
+ */
+const ACCOUNT_ARGUMENT_PATTERNS: readonly RegExp[] = [
+  /(?<=(?<![\w-])-a\s+")(?:[^"\\]|\\.)+(?=")/g,
+  /(?<=(?<![\w-])account\s+")(?:[^"\\]|\\.)+(?=")/g,
+]
+
+/**
  * Builds a function that replaces the known sensitive values, in any case and in
  * any of their {@link VALUE_VARIANTS}, and inline credentials such as a
- * `Bearer` token. With `personalData`, it also replaces email addresses and
- * other personal data, and the user name in home directory paths.
+ * `Bearer` token. With `personalData`, it also replaces quoted account
+ * arguments ({@link ACCOUNT_ARGUMENT_PATTERNS}), email addresses and other
+ * personal data, and the user name in home directory paths.
  *
  * The inline credential patterns don't catch a raw secret with no prefix, so
  * callers pass every live credential in `sensitiveValues`.
@@ -37,6 +50,7 @@ export function createTextScrubber(
       createKnownValuesRule(sensitiveValues, {
         caseInsensitive: true, minLength: MIN_SCRUBBED_VALUE_LENGTH, onShort: 'drop', variants: VALUE_VARIANTS,
       }),
+      ...(personalData ? ACCOUNT_ARGUMENT_PATTERNS : []),
       ...CREDENTIAL_PATTERNS,
       ...(personalData ? [...PII_PATTERNS, ...HOME_PATH_PATTERNS] : []),
     ],
@@ -45,8 +59,9 @@ export function createTextScrubber(
 }
 
 /**
- * Scrubs a credential store's error text: the known sensitive values, inline
- * credentials, personal data, and the user name in home directory paths.
+ * Scrubs a credential store's error text: the known sensitive values, quoted
+ * account arguments, inline credentials, personal data, and the user name in
+ * home directory paths.
  */
 export function scrubDiagnostic(text: string, sensitiveValues: readonly string[]): string {
   return createTextScrubber(sensitiveValues, {personalData: true})(text)

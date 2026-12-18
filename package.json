@@ -34,7 +34,7 @@
     "@types/fs-extra": "^11.0.4",
     "@types/nock": "^11.1.0",
     "@types/node": "^26.6.2",
-    "@types/sinon": "^17.0.4",
+    "@types/sinon": "^22.0.2",
     "@vitest/coverage-v8": "^5.1.2",
     "@vitest/eslint-plugin": "^1.6.27",
     "eslint": "^9",
@@ -42,7 +42,7 @@
     "fs-extra": "^11.4.0",
     "nock": "^14",
     "rimraf": "^6.1.4",
-    "sinon": "^18.0.1",
+    "sinon": "^22.1.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   },

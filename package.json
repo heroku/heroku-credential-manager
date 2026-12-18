@@ -38,7 +38,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "@vitest/eslint-plugin": "^1.6.27",
     "eslint": "^9",
-    "eslint-config-oclif": "^6",
+    "eslint-config-oclif": "^7",
     "fs-extra": "^11.4.0",
     "nock": "^14",
     "rimraf": "^6.1.4",

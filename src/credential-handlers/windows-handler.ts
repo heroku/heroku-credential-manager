@@ -3,11 +3,16 @@ import path from 'node:path'
 
 import type {KeychainAuthEntry} from '../lib/types.js'
 
+import {scrubDiagnostic} from '../lib/scrub.js'
 import {NativeCredentialNotFoundError} from '../native-credential-not-found-error.js'
 
 const missingCredentialExitCode = 3
 const missingCredentialSentinel = 'HEROKU_CREDENTIAL_NOT_FOUND'
 const powerShellTimeoutMs = 30_000
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 // Caller-provided values are decoded from the environment/stdin; this source must remain fixed.
 // The token and password are only passed to .NET methods and constructors, never as cmdlet or
@@ -138,7 +143,7 @@ export class WindowsHandler {
 
       return token
     } catch (error) {
-      const diagnostic = `Failed to retrieve token from Windows Credential Manager: ${this.scrubError(error, [account, service])}`
+      const diagnostic = `Failed to retrieve token from Windows Credential Manager: ${scrubDiagnostic(errorMessage(error), [account, service])}`
       if (error instanceof NativeCredentialNotFoundError) {
         throw new NativeCredentialNotFoundError(diagnostic)
       }
@@ -167,7 +172,7 @@ export class WindowsHandler {
         .filter(Boolean)
         .map(line => this.decodeValue(line))
     } catch (error) {
-      throw new Error(`Failed to list accounts in Windows Credential Manager: ${this.scrubError(error, [service])}`)
+      throw new Error(`Failed to list accounts in Windows Credential Manager: ${scrubDiagnostic(errorMessage(error), [service])}`)
     }
   }
 
@@ -187,7 +192,7 @@ export class WindowsHandler {
 
       this.throwOnFailure(result, 'removed')
     } catch (error) {
-      throw new Error(`Failed to remove token from Windows Credential Manager: ${this.scrubError(error, [account, service])}`)
+      throw new Error(`Failed to remove token from Windows Credential Manager: ${scrubDiagnostic(errorMessage(error), [account, service])}`)
     }
   }
 
@@ -203,7 +208,7 @@ export class WindowsHandler {
       const result = this.invokePowerShell('save', auth.service, auth.account, auth.token)
       this.throwOnFailure(result, 'stored')
     } catch (error) {
-      throw new Error(`Failed to store token in Windows Credential Manager: ${this.scrubError(error, [auth.account, auth.service, auth.token])}`)
+      throw new Error(`Failed to store token in Windows Credential Manager: ${scrubDiagnostic(errorMessage(error), [auth.account, auth.service, auth.token])}`)
     }
   }
 
@@ -257,27 +262,6 @@ export class WindowsHandler {
     const {SystemRoot: systemRoot} = process.env
     const root = systemRoot && path.win32.isAbsolute(systemRoot) ? systemRoot : String.raw`C:\Windows`
     return path.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  }
-
-  private scrubError(error: unknown, secrets: string[]): string {
-    let message = error instanceof Error ? error.message : String(error)
-    const values = secrets.flatMap(secret => {
-      if (!secret) return []
-
-      const normalizedValues = new Set([
-        secret,
-        secret.replaceAll(/\r\n?|\n/g, '\n'),
-        secret.replaceAll(/\r\n?|\n/g, '\r\n'),
-      ])
-
-      return [...normalizedValues].flatMap(value => [value, this.encodeValue(value)])
-    })
-
-    for (const value of [...new Set(values)].sort((left, right) => right.length - left.length)) {
-      message = message.split(value).join('[SCRUBBED]')
-    }
-
-    return message
   }
 
   /**

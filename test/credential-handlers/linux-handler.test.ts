@@ -489,6 +489,39 @@ attribute.service = heroku-cli
       spawnSyncStub.returns({error: undefined, status: 2, stderr: diagnostic})
       expectDiagnosticScrubbed(() => handler.saveAuth({account: 'account', service: 'service', token: secret}), variants)
     })
+
+    it('should scrub the account and token in any case, and emails and home directory names', function () {
+      const token = ['HRKU', 'AAbbCC-1234'].join('-')
+      spawnSyncStub.returns({
+        error: undefined,
+        status: 1,
+        stderr: `secret-tool: account Reviewer-Login, secret ${token.toLowerCase()}, owner jdoe@example.com, in /home/jdoe/.local/share/keyrings`,
+      })
+
+      expect(() => handler.saveAuth({account: 'reviewer-login', service: 'heroku-cli', token}))
+        .to.throw('Failed to store token in Linux keyring: secret-tool: account [SCRUBBED], secret [SCRUBBED], owner [SCRUBBED], in /home/[SCRUBBED]/.local/share/keyrings')
+    })
+
+    it('should scrub an echoed account that was not passed, such as one a search lists', function () {
+      spawnSyncStub.returns({error: undefined, status: 1, stderr: 'secret-tool search service "heroku-cli" account "other-account-name" failed'})
+
+      expect(() => handler.listAccounts('heroku-cli'))
+        .to.throw('Failed to list accounts in Linux keyring: secret-tool search service "[SCRUBBED]" account "[SCRUBBED]" failed')
+    })
+
+    it('should leave words that only end in account alone', function () {
+      spawnSyncStub.returns({error: undefined, status: 1, stderr: 'secret-tool: no service-account "default" in collection'})
+
+      expect(() => handler.listAccounts('heroku-cli'))
+        .to.throw('Failed to list accounts in Linux keyring: secret-tool: no service-account "default" in collection')
+    })
+
+    it('should scrub the whole diagnostic when it holds a value too short to replace in place', function () {
+      spawnSyncStub.returns({error: undefined, status: 1, stderr: 'secret-tool: no secret for abc in heroku-cli'})
+
+      expect(() => handler.saveAuth({account: 'abc', service: 'heroku-cli', token: 'token-1234'}))
+        .to.throw(/^Failed to store token in Linux keyring: \[SCRUBBED\]$/)
+    })
   })
 
   describe('process signals', function () {

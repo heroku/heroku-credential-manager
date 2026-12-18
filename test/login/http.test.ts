@@ -117,8 +117,8 @@ describe('login requests', function () {
         cause: new Error(`retry with Bearer ${token}`),
       })
       const error = await requestError(transportError, [])
-      expect(error.message).to.equal('authorization failed: [SCRUBBED]')
-      expect((error.cause as Error).message).to.equal('retry with [SCRUBBED]')
+      expect(error.message).to.equal('authorization failed: Bearer [SCRUBBED]')
+      expect((error.cause as Error).message).to.equal('retry with Bearer [SCRUBBED]')
       expectNoSensitiveSurface(error, token)
     })
 
@@ -126,7 +126,7 @@ describe('login requests', function () {
       const token = 'abc:def-secret!value'
       const transportError = new Error(`authorization failed: Bearer ${token}`)
       const error = await requestError(transportError, [])
-      expect(error.message).to.equal('authorization failed: [SCRUBBED]')
+      expect(error.message).to.equal('authorization failed: Bearer [SCRUBBED]')
       expectNoSensitiveSurface(error, token)
     })
 
@@ -142,8 +142,8 @@ describe('login requests', function () {
       }
       const error = await rejected(herokuApiGet(api, '/account', undefined, [])) as LoginRequestError
       expect(error).to.be.instanceOf(LoginRequestError)
-      expect(error.body?.message).to.equal('rejected [SCRUBBED]')
-      expect(error.message).to.equal('rejected [SCRUBBED]')
+      expect(error.body?.message).to.equal('rejected Basic [SCRUBBED]')
+      expect(error.message).to.equal('rejected Basic [SCRUBBED]')
       expectNoSensitiveSurface(error, token)
     })
 

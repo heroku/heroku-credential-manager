@@ -1,8 +1,8 @@
-import {Scrubber} from '@heroku/js-blanket'
 import childProcess from 'node:child_process'
 
 import type {KeychainAuthEntry} from '../lib/types.js'
 
+import {scrubDiagnostic} from '../lib/scrub.js'
 import {NativeCredentialNotFoundError} from '../native-credential-not-found-error.js'
 
 class InvalidCredentialValueError extends Error {}
@@ -20,12 +20,6 @@ interface SecretToolResult {
  * Uses the secret-tool command-line utility (part of libsecret) to interact with desktop keyrings.
  */
 export class LinuxHandler {
-  private readonly scrubber = new Scrubber({
-    patterns: [
-      /account\s+"[^"]*"/g,  // Scrub account value
-    ],
-  })
-
   /**
    * Retrieves the authentication token from the Linux keyring.
    * @param account - The account login to use (e.g. 'test@example.com')
@@ -63,7 +57,7 @@ export class LinuxHandler {
         throw new TypeError(`Failed to retrieve token from Linux keyring: ${message}`)
       }
 
-      const diagnostic = `Failed to retrieve token from Linux keyring: ${this.scrubError(message, [account, service])}`
+      const diagnostic = `Failed to retrieve token from Linux keyring: ${scrubDiagnostic(message, [account, service])}`
       if (error instanceof NativeCredentialNotFoundError) {
         throw new NativeCredentialNotFoundError(diagnostic)
       }
@@ -116,7 +110,7 @@ export class LinuxHandler {
         throw new TypeError(`Failed to list accounts in Linux keyring: ${message}`)
       }
 
-      throw new Error(`Failed to list accounts in Linux keyring: ${this.scrubError(message, [service])}`)
+      throw new Error(`Failed to list accounts in Linux keyring: ${scrubDiagnostic(message, [service])}`)
     }
   }
 
@@ -149,7 +143,7 @@ export class LinuxHandler {
         throw new TypeError(`Failed to remove token from Linux keyring: ${message}`)
       }
 
-      throw new Error(`Failed to remove token from Linux keyring: ${this.scrubError(message, [account, service])}`)
+      throw new Error(`Failed to remove token from Linux keyring: ${scrubDiagnostic(message, [account, service])}`)
     }
   }
 
@@ -190,7 +184,7 @@ export class LinuxHandler {
         throw new TypeError(`Failed to store token in Linux keyring: ${message}`)
       }
 
-      throw new Error(`Failed to store token in Linux keyring: ${this.scrubError(message, [auth.account, auth.service, auth.token])}`)
+      throw new Error(`Failed to store token in Linux keyring: ${scrubDiagnostic(message, [auth.account, auth.service, auth.token])}`)
     }
   }
 
@@ -213,29 +207,6 @@ export class LinuxHandler {
       && result.status === 1
       && (result.stdout ?? '').toString() === ''
       && (result.stderr ?? '').toString() === ''
-  }
-
-  /**
-   * Scrubs account names and passwords/tokens from error messages.
-   *
-   * @param message - The error message to scrub
-   * @param values - Exact sensitive values to scrub
-   * @returns The scrubbed error message with sensitive data replaced by "[SCRUBBED]"
-   */
-  private scrubError(message: string, values: string[] = []): string {
-    let scrubbedMessage = message
-    const sensitiveVariants = values.flatMap(value => {
-      const normalized = value.replaceAll('\r\n', '\n').replaceAll('\r', '\n')
-      const crlfNormalized = normalized.replaceAll('\n', '\r\n')
-      return [value, normalized, crlfNormalized].flatMap(variant => [variant, Buffer.from(variant, 'utf8').toString('base64')])
-    }).filter(Boolean)
-
-    for (const value of [...new Set(sensitiveVariants)].sort((left, right) => right.length - left.length)) {
-      scrubbedMessage = scrubbedMessage.replaceAll(value, '[SCRUBBED]')
-    }
-
-    const result = this.scrubber.scrub({message: scrubbedMessage})
-    return result.data.message
   }
 
   private throwOnFailure(result: SecretToolResult, fallback: (status: null | number) => string): void {

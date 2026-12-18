@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.1](https://github.com/heroku/heroku-credential-manager/compare/heroku-credential-manager-v0.4.0...heroku-credential-manager-v0.4.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* keep the token out of command lines and PowerShell logs, hide and time-limit PowerShell, and list hex-encoded macOS accounts ([#97](https://github.com/heroku/heroku-credential-manager/issues/97)) ([2446946](https://github.com/heroku/heroku-credential-manager/commit/2446946084e57b40cc75f350e26cea35a5d20db5))
+* scrub credential errors with js-blanket, in any case, encoded, and without emails or home paths in handler errors ([#99](https://github.com/heroku/heroku-credential-manager/issues/99)) ([4832169](https://github.com/heroku/heroku-credential-manager/commit/4832169e2fab4e07c09dbb61626a03d7839a8250))
+
 ## [0.4.0](https://github.com/heroku/heroku-credential-manager/compare/heroku-credential-manager-v0.3.1...heroku-credential-manager-v0.4.0) (2026-12-02)
 
 

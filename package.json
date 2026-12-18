@@ -37,7 +37,7 @@
     "@types/sinon": "^17.0.4",
     "@vitest/coverage-v8": "^5.1.2",
     "@vitest/eslint-plugin": "^1.6.27",
-    "eslint": "^9",
+    "eslint": "^10",
     "eslint-config-oclif": "^6",
     "fs-extra": "^11.4.0",
     "nock": "^14",
